@@ -1,57 +1,131 @@
 // Cenário de um setor, montado a partir do traçado e dos pontos de torre.
 import { THREE, M, SIN, metal, glow, add, box, cyl, cone, torus, plate, ngon, HALF, rng } from './kit.js';
 
+// Um clima por setor: a luz verde-água é a mesma no capítulo, o metal e a carga mudam.
+const BOX = ['#b8652a', '#2f7f8c', '#8b96ad', '#c79a2e'];
 export const THEMES = {
-  doca: { main: '#2dffc8', warn: '#ffb03a', deck: '#27344a', deck2: '#1b2538', hull: '#3a4a60', box: ['#b8652a', '#2f7f8c', '#8b96ad', '#c79a2e'] }
+  1: { place: 'doca', deck: '#27344a', deck2: '#1b2538', hull: '#3a4a60', box: BOX },
+  2: { place: 'carga', deck: '#2e3548', deck2: '#1f2434', hull: '#46506a', box: ['#c2642a', '#d09a2c', '#3f8794', '#9aa3b6'] },
+  3: { place: 'solar', deck: '#223a4c', deck2: '#172839', hull: '#365468', box: BOX },
+  4: { place: 'estaleiro', deck: '#303642', deck2: '#20242e', hull: '#4d5666', box: ['#c79a2e', '#8b96ad', '#b8652a'] },
+  5: { place: 'refinaria', deck: '#322f40', deck2: '#221f2e', hull: '#4f4a62', box: ['#a8512a', '#7a7f92', '#c79a2e'] },
+  6: { place: 'viveiro', deck: '#1f3b40', deck2: '#15292e', hull: '#33595c', box: ['#3f8f6a', '#8b96ad', '#c79a2e'] },
+  7: { place: 'fabrica', deck: '#2b3344', deck2: '#1d2230', hull: '#475268', box: ['#c2642a', '#3f8794', '#c79a2e'] },
+  8: { place: 'maquinas', deck: '#282f52', deck2: '#1a1f38', hull: '#434d78', box: ['#6a5ab0', '#3f8794', '#8b96ad'] },
+  9: { place: 'arsenal', deck: '#352f3e', deck2: '#241f2b', hull: '#574c60', box: ['#8a3a34', '#59657c', '#c79a2e'] },
+  10: { place: 'comando', deck: '#1f3050', deck2: '#142038', hull: '#37507a', box: ['#8b96ad', '#2f7f8c', '#c79a2e'] }
 };
 
 const G = () => new THREE.Group();
 // Tela → chão.
 const Z = y => y / SIN;
 
-export function buildSector(map, themeName = 'doca', seed = 11) {
-  const T = THEMES[themeName], g = G(), r = rng(seed);
+export function buildSector(map, seed = 11 + map.id) {
+  const T = { main: '#2dffc8', warn: '#ffb03a', ...THEMES[map.id] }, g = G(), r = rng(seed);
   const deck = metal(T.deck, 0.5, 0.6), deck2 = metal(T.deck2, 0.55, 0.6), hull = metal(T.hull, 0.45, 0.65);
   const main = glow(T.main, 2.4), warn = glow(T.warn, 2.4);
-  const W = 74, H = 26;                       // largura e espessura da ponte
+  const W = 74, H = 26, E = W / 2;            // largura e espessura da ponte
   const at = (o, x, y, h = 0) => { o.position.set(x, h, Z(y)); g.add(o); return o; };
 
   // ── Ponte ──
-  const seg = (a, b, i, n) => {
-    const s = G(), ax = a.x, az = Z(a.y), dx = b.x - ax, dz = Z(b.y) - az, len = Math.hypot(dx, dz);
-    const L = len + (i === n ? 0 : 0);
-    add(s, box(L + W, H, W, 5), deck2, L / 2, -H / 2 - 1, 0);
+  // Traçado em coordenadas de chão, sem pontos no meio de uma reta. A ponte
+  // começa fora da tela, antes do portal.
+  const P = map.path, n = P.length - 1;
+  const way = [{ x: -420, z: Z(P[0].y) }, ...P.map(p => ({ x: p.x, z: Z(p.y) }))]
+    .filter((p, i, all) => { const a = all[i - 1], b = all[i + 1]; return !a || !b || !((a.x === p.x && p.x === b.x) || (a.z === p.z && p.z === b.z)); });
+  const runs = way.slice(1).map((b, i) => {
+    const a = way[i], flip = b.x < a.x || b.z < a.z;
+    return { a: flip ? b : a, b: flip ? a : b, vert: a.x === b.x, len: Math.hypot(b.x - a.x, b.z - a.z), cuts: [] };
+  });
+  // Curvas e cruzamentos ganham uma peça própria; as retas param na borda dela.
+  const nodes = [];
+  runs.forEach((s, i) => {
+    if (i < runs.length - 1) {
+      const c = way[i + 1], dir = q => ({ x: Math.sign(q.x - c.x), z: Math.sign(q.z - c.z) });
+      nodes.push({ ...c, dirs: [dir(way[i]), dir(way[i + 2])] });
+      for (const q of [s, runs[i + 1]]) q.cuts.push(q.vert ? c.z - q.a.z : c.x - q.a.x);
+    }
+    for (let j = i + 2; j < runs.length; j++) {
+      const o = runs[j];
+      if (o.vert === s.vert) continue;
+      const v = s.vert ? s : o, h = s.vert ? o : s;
+      if (v.a.x <= h.a.x || v.a.x >= h.b.x || h.a.z <= v.a.z || h.a.z >= v.b.z) continue;
+      nodes.push({ x: v.a.x, z: h.a.z, dirs: null });
+      v.cuts.push(h.a.z - v.a.z); h.cuts.push(v.a.x - h.a.x);
+    }
+  });
+  const straight = (s, from, to) => {
+    const L = to - from, q = G();
+    if (L < 4) return;
+    add(q, box(L + 2, H, W, 3), deck2, L / 2, -H / 2 - 1, 0);
     // placas do piso
-    const count = Math.round((L + W) / 46), step = (L + W) / count;
+    const count = Math.max(1, Math.round(L / 46)), step = L / count;
     for (let k = 0; k < count; k++) {
-      const x = -W / 2 + step * (k + 0.5);
+      const x = step * (k + 0.5);
       for (const side of [-1, 1]) {
-        add(s, box(step - 2.6, 3, 24, 1.2), r() < 0.22 ? hull : deck, x, -0.9, side * 21.5);
-        if (r() < 0.16) add(s, box(step * 0.4, 0.8, 9, 0.4), M.black, x, 0.8, side * 22);
-        if (r() < 0.1) for (let q = -1; q <= 1; q++) add(s, box(2, 0.8, 11, 0.3), M.black, x + q * 5, 0.9, side * 21);
+        add(q, box(step - 2.6, 3, 24, 1.2), r() < 0.22 ? hull : deck, x, -0.9, side * 21.5);
+        if (r() < 0.16) add(q, box(step * 0.4, 0.8, 9, 0.4), M.black, x, 0.8, side * 22);
+        if (r() < 0.1) for (let i = -1; i <= 1; i++) add(q, box(2, 0.8, 11, 0.3), M.black, x + i * 5, 0.9, side * 21);
       }
-      add(s, box(step - 2.6, 2, 15, 0.8), M.black, x, -1.8, 0);
-      for (const side of [-1, 1]) add(s, box(step * 0.72, 1, 1.2, 0.4), main, x, -0.6, side * 7.6);
+      add(q, box(step - 2.6, 2, 15, 0.8), M.black, x, -1.8, 0);
+      for (const side of [-1, 1]) add(q, box(step * 0.72, 1, 1.2, 0.4), main, x, -0.6, side * 7.6);
     }
     // bordas, luzes e tubulação na face visível
     for (const side of [-1, 1]) {
-      add(s, box(L + W, 6, 4.4, 1.4), hull, L / 2, 1.6, side * (W / 2 - 1));
-      for (let x = 0; x < L; x += 92) add(s, box(5, 2, 2, 0.6), warn, x + 20, 5, side * (W / 2 - 1));
+      add(q, box(L, 6, 4.4, 1.4), hull, L / 2, 1.6, side * (E - 1));
+      for (let x = 20; x < L; x += 92) add(q, box(5, 2, 2, 0.6), warn, x, 5, side * (E - 1));
     }
-    add(s, cyl(3.4, 3.4, L + W - 12, 12), M.steel, L / 2, -11, W / 2 + 1.5, 0, 0, HALF);
-    add(s, cyl(2, 2, L + W - 12, 10), metal('#8a4a22', 0.4), L / 2, -18, W / 2 + 1.5, 0, 0, HALF);
-    for (let x = 0; x < L; x += 74) {
-      add(s, box(9, H - 2, 6, 1.4), hull, x, -H / 2 - 1, W / 2);
-      add(s, box(3, 8, 1.4, 0.4), main, x + 37, -13, W / 2 + 4.6);
-    }
-    s.position.set(ax, 0, az);
-    s.rotation.y = -Math.atan2(dz, dx);
-    g.add(s);
+    if (!s.vert) pipes(q, L);
+    q.position.set(s.a.x + (s.vert ? 0 : from), 0, s.a.z + (s.vert ? from : 0));
+    if (s.vert) q.rotation.y = -HALF;
+    g.add(q);
   };
-  const P = map.path, n = P.length - 1;
-  // A pista começa num portal; a ponte continua para fora da tela.
-  seg({ x: -420, y: P[0].y }, { x: P[0].x, y: P[0].y }, 0, n);
-  for (let i = 1; i <= n; i++) seg(P[i - 1], P[i], i, n);
+  const pipes = (q, L, x0 = 0) => {
+    add(q, cyl(3.4, 3.4, L, 12), M.steel, x0 + L / 2, -11, E + 1.5, 0, 0, HALF);
+    add(q, cyl(2, 2, L, 10), metal('#8a4a22', 0.4), x0 + L / 2, -18, E + 1.5, 0, 0, HALF);
+    for (let x = 0; x < L; x += 74) {
+      add(q, box(9, H - 2, 6, 1.4), hull, x0 + x, -H / 2 - 1, E);
+      if (x + 37 < L) add(q, box(3, 8, 1.4, 0.4), main, x0 + x + 37, -13, E + 4.6);
+    }
+  };
+  for (const s of runs) {
+    let from = 0;
+    for (const c of [...s.cuts].sort((a, b) => a - b)) { straight(s, from, c - E); from = c + E; }
+    straight(s, from, s.len);
+  }
+  for (const c of nodes) {
+    const q = G();
+    add(q, box(W + 2, H, W + 2, 3), deck2, 0, -H / 2 - 1, 0);
+    if (!c.dirs) {
+      for (const i of [-1, 1]) for (const j of [-1, 1]) add(q, box(25, 3, 25, 1.2), hull, i * 22, -0.9, j * 22);
+      add(q, box(W, 2, 15, 0.8), M.black, 0, -1.8, 0); add(q, box(15, 2, W, 0.8), M.black, 0, -1.8, 0);
+      for (const i of [-1, 1]) for (const j of [-1, 1]) {
+        add(q, box(24, 1, 1.2, 0.4), main, i * 21, -0.6, j * 7.6); add(q, box(1.2, 1, 24, 0.4), main, i * 7.6, -0.6, j * 21);
+        add(q, cyl(2.6, 3.2, 8, 12), M.plate, i * 34, 3, j * 34); add(q, cyl(1.8, 1.8, 1.4, 12), warn, i * 34, 7.6, j * 34);
+      }
+    } else {
+      const [d, e] = c.dirs, ix = d.x + e.x, iz = d.z + e.z;      // para o lado de dentro da curva
+      add(q, box(W - 2, 3, W - 2, 1.2), deck, 0, -0.9, 0);
+      add(q, box(17, 1, 17, 0.6), hull, -ix * 24, 0.7, -iz * 24);
+      // canal de energia em quarto de círculo, com centro no canto de dentro
+      const a0 = Math.atan2(-e.z, -e.x), a1 = Math.atan2(-d.z, -d.x);
+      const start = Math.abs(Math.sin(a1 - a0) - 1) < 0.1 ? a0 : a1;
+      const arc = (rad, k = 14) => Array.from({ length: k + 1 }, (_, i) => { const a = start + i / k * HALF; return [Math.cos(a) * rad, Math.sin(a) * rad]; });
+      add(q, plate([...arc(E - 7.4), ...arc(E + 7.4).reverse()], 1, 0.2), M.black, ix * E, 0.3, iz * E);
+      for (const k of [-7.6, 7.6]) {
+        const ring = add(q, torus(E + k, 0.7, 18, HALF), main, ix * E, 1.3, iz * E, HALF);
+        ring.rotation.set(HALF, 0, 0); ring.rotation.z = start;
+      }
+      for (const v of [{ x: 1, z: 0 }, { x: -1, z: 0 }, { x: 0, z: 1 }, { x: 0, z: -1 }]) {
+        if ((v.x === d.x && v.z === d.z) || (v.x === e.x && v.z === e.z)) continue;
+        add(q, box(v.x ? 4.4 : W + 2, 6, v.x ? W + 2 : 4.4, 1.4), hull, v.x * (E - 1), 1.6, v.z * (E - 1));
+        if (v.z === 1) pipes(q, W, -E);
+      }
+      add(q, cyl(4.4, 5, 9, 14), M.plate, -ix * (E - 3), 3, -iz * (E - 3)); add(q, cyl(2.6, 2.6, 1.6, 14), warn, -ix * (E - 3), 8.2, -iz * (E - 3));
+    }
+    q.position.set(c.x, 0, c.z);
+    g.add(q);
+  }
 
   // ── Pontos de torre ──
   const nearest = s => {
@@ -82,7 +156,8 @@ export function buildSector(map, themeName = 'doca', seed = 11) {
       add(p, cyl(1.8, 1.8, 1.4, 12), warn, Math.cos(a) * 37, 7.6, Math.sin(a) * 37);
     }
     for (const k of [-1, 1]) add(p, cyl(4, 2.6, 26, 10), M.dark, k * 20, -36, 16);
-    at(p, s.x, s.y);
+    // Perto demais da pista: a plataforma encaixa por baixo dela.
+    at(p, s.x, s.y, reach < 71 ? -5.5 : 0);
   }
 
   // ── Base do núcleo ──
@@ -182,7 +257,7 @@ export function buildSector(map, themeName = 'doca', seed = 11) {
     add(b, new THREE.SphereGeometry(2.4, 10, 8), glow('#ff5a3c', 3), 0, h + 2, 0);
     return at(b, x, y);
   };
-  return { group: g, kit: { crate, tank, dish, pad, ship, beam, mast, r } };
+  return { group: g, kit: { g, at, Z, r, deck, deck2, hull, main, warn, crate, tank, dish, pad, ship, beam, mast } };
 }
 
 // Portal por onde os inimigos entram. Fica numa imagem à parte, por cima deles.

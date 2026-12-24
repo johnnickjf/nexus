@@ -211,8 +211,71 @@ export const FOES = {
       for (let i = 0; i < 3; i++) add(g, box(6, 5, 7, 1.2), M.dark, 8 - i * 14, y + 10, s * 19);
     });
     return g;
+  },
+  // Três cápsulas presas num núcleo: dá para ver que ele vai se partir.
+  splitter() {
+    const g = G(), c = '#ffc23a', y = 17, paint = metal('#a8761a', 0.38, 0.5);
+    add(g, new THREE.SphereGeometry(8, 22, 14), glow(c, 2.6), 0, y + 2, 0);
+    add(g, torus(10.4, 2.2, 30), M.dark, 0, y, 0, HALF);
+    for (let i = 0; i < 3; i++) {
+      const p = G(), a = i / 3 * Math.PI * 2;
+      add(p, plate([[13, 0], [6, -7], [-6, -7.5], [-10, 0], [-6, 7.5], [6, 7]], 8, 2), paint, 14, y - 5, 0);
+      add(p, plate([[8, 0], [3, -4], [-5, -4], [-5, 4], [3, 4]], 4, 1), shell, 14, y + 4, 0);
+      add(p, box(9, 1.4, 1.8, 0.5), glow(c, 3), 15, y + 8.6, 0);
+      add(p, box(1.6, 11, 13, 0.6), bone, 7.4, y, 0);
+      add(p, cone(1.8, 9, 5), M.steel, 28, y - 1, 0, 0, 0, -HALF);
+      p.rotation.y = -a;
+      g.add(p);
+    }
+    return g;
+  },
+  // Fortaleza flutuante; os cristais nas costas são o que recupera a vida.
+  colossus() {
+    const g = G(), c = '#ff2a3c', y = 30, armor = metal('#4c1622', 0.34, 0.66), edge = metal('#7a2432', 0.32, 0.6);
+    add(g, plate([[58, -12], [44, -34], [-20, -42], [-54, -26], [-60, 0], [-54, 26], [-20, 42], [44, 34], [58, 12]], 20, 4), armor, 0, y - 14, 0);
+    add(g, plate([[46, -8], [30, -25], [-18, -30], [-42, -18], [-46, 0], [-42, 18], [-18, 30], [30, 25], [46, 8]], 13, 3), edge, 0, y + 6, 0);
+    add(g, plate([[28, -7], [14, -17], [-20, -19], [-32, 0], [-20, 19], [14, 17], [28, 7]], 10, 2.6), shell, 0, y + 18, 0);
+    add(g, cyl(12, 14, 7, 28), M.black, 28, y + 21, 0);
+    add(g, new THREE.SphereGeometry(10.5, 28, 18), glow(c, 2.7), 28, y + 25, 0);
+    add(g, torus(13, 2.4, 36), M.steel, 28, y + 25, 0, 0, HALF - 0.5);
+    for (const [x, z, h, r] of [[-14, 0, 30, 8], [-24, -9, 21, 6], [-24, 9, 21, 6], [-4, -9, 17, 5], [-4, 9, 17, 5]]) {
+      const m = add(g, new THREE.OctahedronGeometry(r), crystal('#ff4a5a', 1.6), x, y + 27 + h * 0.42, z, z * -0.018, 0, 0.12);
+      m.scale.y = h / r / 1.5;
+      add(g, torus(r * 0.95, 1.1, 20), glow(c, 2.4), x, y + 28.4, z, HALF);
+    }
+    mirror(s => {
+      add(g, plate([[30, 0], [16, 20], [-22, 26], [-34, 14], [-30, 0]], 11, 2.6), armor, 0, y - 6, s * 34, s * -0.12).scale.z = s;
+      add(g, box(58, 2, 2.6, 0.7), glow(c, 2.6), -4, y + 14, s * 31.5, 0, s * 0.1);
+      for (const x of [22, -26]) {
+        add(g, cyl(10, 13, 15, 22), M.dark, x, y - 14, s * 47);
+        add(g, torus(11, 1.7, 26), glow('#ff8a6a', 3), x, y - 6, s * 47, HALF);
+        add(g, cyl(6, 6, 5, 18), bone, x, y - 4, s * 47);
+      }
+      add(g, cyl(4, 5, 34, 16), M.steel, 50, y + 3, s * 22, 0, 0, -HALF);
+      add(g, cyl(3.4, 3.4, 1.6, 16), glow('#ffb08a', 3.4), 67.6, y + 3, s * 22, 0, 0, -HALF);
+      add(g, cone(5, 34, 5), bone, 10, y + 30, s * 24, s * 0.62, 0, -0.35);
+      add(g, cone(4.4, 28, 5), bone, -34, y + 26, s * 21, s * 0.6, 0, 0.7);
+      add(g, cyl(8, 10, 14, 20), M.dark, -58, y - 2, s * 12, 0, 0, HALF);
+      add(g, cyl(7, 7, 1.8, 20), glow('#ffb08a', 3.4), -65.6, y - 2, s * 12, 0, 0, HALF);
+    });
+    return g;
   }
 };
+
+// Drone de Combate do jogador: mesma família das torres, casco claro e ciano.
+export function wing() {
+  const g = G(), c = COLOR.rail, y = 15, white = metal('#c7d4e8', 0.3, 0.55);
+  add(g, plate([[17, 0], [6, -5.5], [-10, -5], [-13, 0], [-10, 5], [6, 5.5]], 6, 1.6), white, 0, y - 2, 0);
+  add(g, new THREE.SphereGeometry(3.4, 16, 10), glow(c, 3), 6, y + 3.2, 0);
+  mirror(s => {
+    add(g, plate([[6, 0], [2, 11], [-9, 16], [-7, 0]], 2.4, 0.7), M.hull, 0, y, s * 4).scale.z = s;
+    add(g, box(13, 1, 1.4, 0.4), glow(c, 2.8), -2, y + 3, s * 12, 0, s * 0.45);
+    add(g, cyl(1.4, 1.8, 13, 12), M.steel, 10, y, s * 8, 0, 0, -HALF);
+    add(g, cyl(2.4, 3, 8, 14), M.dark, -11, y + 1, s * 4.6, 0, 0, HALF);
+    add(g, cyl(2.2, 2.2, 1.2, 14), glow('#b8fff0', 3.4), -15.4, y + 1, s * 4.6, 0, 0, HALF);
+  });
+  return g;
+}
 
 // Núcleo: anel fixo e cristal que gira por quadros.
 export function coreRing() {
