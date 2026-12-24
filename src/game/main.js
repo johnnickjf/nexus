@@ -3,19 +3,20 @@ import '@fontsource/chakra-petch/500.css';
 import '@fontsource/chakra-petch/600.css';
 import '@fontsource/chakra-petch/700.css';
 import './ui.css';
+import 'pixi.js/unsafe-eval'; // o PixiJS passa a funcionar em páginas que proíbem eval
 import { Application, BitmapFont } from 'pixi.js';
 import gsap from 'gsap';
 import { World } from '../sim/world.js';
 import { COMBOS } from '../sim/effects.js';
 import { DATA } from '../sim/data.js';
-import { createSave } from '../save.js';
+import { createSave, safeStorage } from '../save.js';
 import { loadAssets } from './assets.js';
 import { createAudio } from './audio.js';
 import { Battlefield } from './battlefield.js';
 import { UI } from './ui.js';
 
 const SPEEDS = [1, 2, 3];
-const save = createSave(window.localStorage);
+const save = createSave(safeStorage());
 save.load();
 const audio = createAudio(() => save.get().settings);
 const app = new Application();

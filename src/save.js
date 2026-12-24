@@ -40,6 +40,11 @@ export function migrate(old) {
   return out;
 }
 
+// Alguns navegadores bloqueiam o armazenamento; o jogo segue, só não guarda.
+export function safeStorage() {
+  try { const s = window.localStorage; s.getItem(KEY); return s; } catch { return { getItem: () => null, setItem: () => {} }; }
+}
+
 export function createSave(storage) {
   let state = null;
 

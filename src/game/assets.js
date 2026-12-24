@@ -13,6 +13,7 @@ export const T = { towers: {}, bases: {}, foes: {}, crystal: [], fx: {} };
 export async function loadAssets(onProgress) {
   const names = [...TYPES.map(t => `tower-${t}`), 'bases', ...FOES.map(f => `foe-${f}`), 'core-ring', 'core-crystal', 'missile', 'gate', 'space', 'planet', 'setor-1'];
   names.forEach(n => Assets.add({ alias: n, src: `${BASE}${n}.webp` }));
+  Assets.setPreferences({ preferWorkers: false });
   const a = await Assets.load(names, onProgress);
   for (const t of TYPES) {
     a[`tower-${t}`].source.autoGenerateMipmaps = true;
