@@ -11,9 +11,10 @@ npm run build    # versão final em dist/
 ```
 
 - `src/sim/`: regras da partida, sem desenho nem som. Balanceamento em `data.js`, mapas em `maps.js`, efeitos em `effects.js`.
-- `src/game/`: jogo novo (PixiJS para a batalha, HTML e CSS para a interface).
-- `src/classic/`: versão anterior, com os 10 setores, usando as mesmas regras e o mesmo save. Abre em `/classico.html`.
-- `tools/art/`: modelos em 3D que geram as imagens de `public/art` (`npm run art`, precisa do Playwright).
+- `src/game/`: o jogo (PixiJS para a batalha, HTML e CSS para a interface). Partida em `battlefield.js` e `ui.js`; início, mapa, árvore, ajuda e fim em `screens.js` e `tree.js`.
+- `src/save.js`: progresso salvo no navegador, com conversão dos saves antigos.
+- `tools/art/`: modelos em 3D que geram as imagens de `public/art` (`npm run art`, usa o Chrome ou o Edge instalado). `npm run art setor-3` refaz só uma imagem.
+- `tools/fotos.mjs`: abre o jogo num navegador escondido, para testar e fotografar telas.
 - `tools/audio/`: composição da trilha. Origem dos efeitos em `public/audio/CREDITOS.md`.
 
 O site publicado precisa da pasta `dist/`. Os arquivos da raiz sozinhos não rodam.
