@@ -1,4 +1,6 @@
-window.DATA = (function() {
+import { MATH_UTILS } from './math.js';
+
+export const DATA = (function() {
 
   const COLORS = {
     bg: '#060614',
@@ -389,7 +391,18 @@ window.DATA = (function() {
     return Math.floor(baseHp + hpPerWave * wave);
   }
 
+  // Habilidades ativas do jogador. O dano cresce com a wave para o Míssil não
+  // ficar inútil no fim do setor.
+  const ABILITIES = {
+    missile: {
+      name: 'Míssil', key: 'Q', cooldown: 30, delay: 1.1, radius: 95,
+      damage: wave => 45 + 14 * wave,
+      shieldDamage: 6
+    }
+  };
+
   return {
+    ABILITIES,
     COLORS,
     TOWERS,
     ENEMIES,

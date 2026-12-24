@@ -10,10 +10,9 @@ window.Game = class Game {
     INPUT.attach(this.canvas);
     SAVE.load();
 
-    this.canvas.addEventListener('mousedown', () => {
-      AUDIO.init();
-      AUDIO.resume();
-    }, { once: true });
+    // Celular não gera mousedown: o som também precisa acordar no toque.
+    const wake = () => { AUDIO.init(); AUDIO.resume(); };
+    ['mousedown', 'touchend', 'keydown'].forEach(t => window.addEventListener(t, wake, { passive: true }));
 
     const loading = document.getElementById('loading-fallback');
     if (loading) loading.style.display = 'none';

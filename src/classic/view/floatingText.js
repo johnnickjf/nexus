@@ -23,7 +23,7 @@ window.FloatingText = class FloatingText {
 
   tick(dt) {
     this.y += this.vy * dt;
-    this.vy *= 0.92;
+    this.vy *= Math.pow(0.92, dt * 60);
     this.life -= dt;
     if (this.life <= 0) this.dead = true;
   }

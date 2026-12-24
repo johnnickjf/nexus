@@ -1,4 +1,4 @@
-window.MATH_UTILS = (function() {
+export const MATH_UTILS = (function() {
 
   function dist(ax, ay, bx, by) {
     const dx = ax - bx, dy = ay - by;

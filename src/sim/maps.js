@@ -1,4 +1,8 @@
-window.MAPS = (function() {
+import { DATA } from './data.js';
+import { MATH_UTILS } from './math.js';
+
+// Todo sorteio passa por rng(): com a mesma semente, a wave sai igual.
+export const MAPS = (function() {
 
   const W = DATA.VIRTUAL_WIDTH;
   const H = DATA.VIRTUAL_HEIGHT;
@@ -23,7 +27,7 @@ window.MAPS = (function() {
     return comp.map(c => ({ ...c, mods: [...(c.mods || []), ...modList] }));
   }
 
-  function defaultWaveGenerator(mapId, waveNumber) {
+  function defaultWaveGenerator(mapId, waveNumber, rng = Math.random) {
 
     if (waveNumber === 1) {
       return makeBaseWave(1, [{ type: 'drone', count: 5, gap: 1.4 }]);
@@ -95,7 +99,7 @@ window.MAPS = (function() {
     const types = ['drone', 'shield', 'tank', 'ghost'];
 
     for (let i = 0; i < totalEnemies; i++) {
-      const r = Math.random();
+      const r = rng();
       let type;
       if (r < 0.4) type = 'drone';
       else if (r < 0.65) type = 'shield';
@@ -103,16 +107,16 @@ window.MAPS = (function() {
       else type = 'tank';
 
       const modifiers = [];
-      if (Math.random() < 0.15 + waveNumber * 0.01) {
+      if (rng() < 0.15 + waveNumber * 0.01) {
         modifiers.push('shield_blue');
-      } else if (Math.random() < 0.08 + waveNumber * 0.005) {
+      } else if (rng() < 0.08 + waveNumber * 0.005) {
         modifiers.push('shield_gold');
       }
-      if (Math.random() < 0.08) modifiers.push('lightning');
-      if (Math.random() < 0.05) modifiers.push('blink');
+      if (rng() < 0.08) modifiers.push('lightning');
+      if (rng() < 0.05) modifiers.push('blink');
 
       enemies.push({ type, delay, modifiers });
-      delay += 0.4 + Math.random() * 0.5;
+      delay += 0.4 + rng() * 0.5;
     }
 
     if (waveNumber % 5 === 0) {
@@ -216,26 +220,26 @@ window.MAPS = (function() {
   function makeTieredGenerator(tier) {
     const difficulty = tier - 3;
     const extraMax = difficulty * 2;
-    return function(waveNumber) {
+    return function(waveNumber, rng = Math.random) {
       // ramp extras so early waves aren't immediately brutal on hard maps
       const extraPerWave = Math.min(extraMax, Math.floor(1 + extraMax * 0.18 * waveNumber));
-      const base = defaultWaveGenerator(tier, waveNumber);
+      const base = defaultWaveGenerator(tier, waveNumber, rng);
       const added = [];
       let d = base.enemies.length > 0 ? base.enemies[base.enemies.length - 1].delay + 0.7 : 0;
       for (let i = 0; i < extraPerWave; i++) {
-        const r = Math.random();
+        const r = rng();
         let type;
         if (waveNumber <= 3)      type = r < 0.7 ? 'drone' : 'shield';
         else if (waveNumber <= 7) type = r < 0.3 ? 'drone' : r < 0.6 ? 'shield' : r < 0.85 ? 'ghost' : 'tank';
         else                      type = r < 0.2 ? 'drone' : r < 0.45 ? 'shield' : r < 0.65 ? 'ghost' : 'tank';
         const mods = [];
-        const mr = Math.random();
+        const mr = rng();
         if (mr < 0.10 + difficulty * 0.03) mods.push('shield_blue');
         else if (mr < 0.13 + difficulty * 0.02) mods.push('shield_gold');
-        if (Math.random() < 0.06 + difficulty * 0.01) mods.push('lightning');
-        if (Math.random() < 0.04 + difficulty * 0.008) mods.push('blink');
+        if (rng() < 0.06 + difficulty * 0.01) mods.push('lightning');
+        if (rng() < 0.04 + difficulty * 0.008) mods.push('blink');
         added.push({ type, delay: d, modifiers: mods });
-        d += 0.35 + Math.random() * 0.35;
+        d += 0.35 + rng() * 0.35;
       }
       const bossEvery = Math.max(3, 6 - Math.floor(difficulty / 2));
       if (waveNumber % bossEvery === 0 && !base.enemies.some(e => e.type === 'boss')) {

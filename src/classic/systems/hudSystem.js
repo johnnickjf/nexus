@@ -8,6 +8,7 @@ window.HudSystem = class HudSystem {
     this.moveMode = false;
     this.movingTower = null;
     this.time = 0;
+    this.blockers = [];
   }
 
   setSelectedTowerType(type) {
@@ -24,20 +25,27 @@ window.HudSystem = class HudSystem {
     if (tower) tower.selected = true;
   }
 
-  deselectAll(towerSystem) {
+  deselectAll(towers) {
     if (this.selectedPlacedTower) this.selectedPlacedTower.selected = false;
     this.selectedPlacedTower = null;
     this.selectedTowerType = null;
     this.showingStats = false;
     this.moveMode = false;
     this.movingTower = null;
-    towerSystem?.towers.forEach(t => t.selected = false);
+    towers?.forEach(t => t.selected = false);
+  }
+
+  covers(x, y) {
+    return this.blockers.some(b => MATH_UTILS.pointInRect(x, y, b.x, b.y, b.w, b.h));
   }
 
   render(ctx, state) {
-    this.time += 1/60;
-    this.renderTopBar(ctx, state);
+    // Tempo real, não quadros: a animação corre igual em 60 ou 144 Hz.
+    this.time = performance.now() / 1000;
+    this.blockers = [];
     this.renderBottomPanel(ctx, state);
+    this.renderTopBar(ctx, state);
+    this.renderUndo(ctx, state);
     if (this.selectedPlacedTower) {
       this.renderTowerPanel(ctx, this.selectedPlacedTower, state);
     }
@@ -129,7 +137,6 @@ window.HudSystem = class HudSystem {
       { size: 12, color: repoColor, baseline: 'middle', weight: 700 });
 
     const speedX = 1060;
-    this.lastClickAction = null;
     const speedBgActive = '#1f3a36';
     if (RENDER.button(ctx, speedX, 14, 36, 28, '1×', {
       bg: state.speed === 1 ? speedBgActive : DATA.COLORS.bgPanel,
@@ -155,29 +162,38 @@ window.HudSystem = class HudSystem {
       const breakLeft = Math.ceil(state.waveBreakLeft);
       const isFirstWave = state.wave === 0;
       const pulse = 0.6 + 0.4 * Math.sin(this.time * 4);
-      const nextWaveBoxW = 420;
-      const nextWaveBoxH = 52;
-      const nx = (w - nextWaveBoxW) / 2;
-      const ny = 70;
+      // Fica na barra de baixo, fora da área onde se constrói.
+      const nextWaveBoxW = 172;
+      const nextWaveBoxH = 34;
+      const nx = 16;
+      const ny = DATA.VIRTUAL_HEIGHT - 88;
       RENDER.panel(ctx, nx, ny, nextWaveBoxW, nextWaveBoxH, {
         border: DATA.COLORS.gold, fill: '#1a1428', glowBorder: DATA.COLORS.gold, radius: 8
       });
       ctx.save();
       ctx.globalAlpha = pulse;
       const label = isFirstWave
-        ? `⚠  POSICIONE SUAS TORRES  ·  ${breakLeft}s`
-        : `⚠  WAVE ${state.wave + 1} EM ${breakLeft}s`;
+        ? `PREPARE-SE · ${breakLeft}s`
+        : `WAVE ${state.wave + 1} EM ${breakLeft}s`;
       RENDER.text(ctx, label, nx + nextWaveBoxW / 2, ny + nextWaveBoxH / 2, {
-        size: 15, color: DATA.COLORS.gold, align: 'center', baseline: 'middle',
-        weight: 700, letterSpacing: 2, glow: DATA.COLORS.gold, glowStrength: 0.7
+        size: 12, color: DATA.COLORS.gold, align: 'center', baseline: 'middle',
+        weight: 700, letterSpacing: 1, glow: DATA.COLORS.gold, glowStrength: 0.7
       });
       ctx.restore();
 
-      const skipX = nx + nextWaveBoxW + 8;
-      if (RENDER.button(ctx, skipX, ny + 6, 100, 40, '▶ INICIAR', {
+      if (RENDER.button(ctx, nx, ny + 40, nextWaveBoxW, 32, '▶ INICIAR', {
         color: DATA.COLORS.rail, size: 12
       })) this.lastClickAction = { type: 'skipBreak' };
     }
+  }
+
+  renderUndo(ctx, state) {
+    if (!state.undo) return;
+    const w = 172, x = DATA.VIRTUAL_WIDTH - w - 16, y = DATA.VIRTUAL_HEIGHT - 66;
+    const left = Math.ceil(state.undo.until - state.time);
+    if (RENDER.button(ctx, x, y, w, 34, `↶ DESFAZER VENDA ${left}s`, {
+      color: DATA.COLORS.gold, size: 11
+    })) this.lastClickAction = { type: 'undoSell' };
   }
 
   renderBottomPanel(ctx, state) {
@@ -287,8 +303,8 @@ window.HudSystem = class HudSystem {
   renderTowerPanel(ctx, tower, state) {
     const panelW = 260;
     const panelH = 312;
-    const px = DATA.VIRTUAL_WIDTH - panelW - 16;
-    const py = 76;
+    const { x: px, y: py } = bestPanelSpot(state.mapData, tower, panelW, panelH);
+    this.blockers.push({ x: px, y: py, w: panelW, h: panelH });
 
     RENDER.panel(ctx, px, py, panelW, panelH, {
       fill: '#0e0e22',
@@ -441,17 +457,7 @@ window.HudSystem = class HudSystem {
     const pierce = Math.floor(tower.pierceBase);
     const shots  = 1 + (tower.multiShot || 0);
 
-    // DPS estimate (single target, sustained)
-    let dps;
-    if (tower.type === 'rail') {
-      dps = tower.damage * (1 + tower.critChance) / tower.cooldown;
-    } else if (tower.type === 'sniper') {
-      dps = tower.damage * (1 + tower.critChance) * shots / tower.cooldown;
-    } else if (tower.type === 'nova') {
-      dps = tower.damage / tower.cooldown + (tower.burnEffect?.dps ?? 0);
-    } else {
-      dps = tower.damage / tower.cooldown;
-    }
+    const dps = tower.dps;
 
     const dpsLabel = tower.type === 'rail' && pierce > 0 ? 'DPS total' : 'DPS est.';
     const dpsDisplay = tower.type === 'rail' ? dps * (pierce + 1) : dps;
@@ -540,7 +546,7 @@ window.HudSystem = class HudSystem {
 
     let nearSlot = null;
     for (const slot of state.mapData.slots) {
-      if (state.slotOccupied[slot.x + ',' + slot.y]) continue;
+      if (!state.isFree(slot)) continue;
       const d = MATH_UTILS.dist(mouse.x, mouse.y, slot.x, slot.y);
       if (d < 30) {
         if (!nearSlot || d < nearSlot.dist) nearSlot = { slot, dist: d };
