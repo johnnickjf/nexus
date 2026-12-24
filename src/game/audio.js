@@ -19,7 +19,9 @@ const SFX = {
   upgrade: [['upgrade'], 0.4, 0, 1], sell: [['sell'], 0.4, 0, 1],
   click: [['click'], 0.3, 0.03, 1], select: [['select'], 0.3, 0.03, 1], hover: [['hover'], 0.12, 0.05, 1], error: [['error'], 0.3, 0.1, 1],
   wave: [['wave'], 0.5, 0, 0.8], gate: [['gate'], 0.4, 0.4, 0.8], clear: [['clear'], 0.4, 0, 1],
-  coreHit: [['big-1', 'corehit'], 0.6, 0.12, 1]
+  coreHit: [['big-1', 'corehit'], 0.6, 0.12, 1],
+  freeze: [['shieldbreak', 'ice-0'], 0.5, 0, 0.6], droneUp: [['thruster'], 0.22, 0, 1.9], droneShot: [['rail-0', 'rail-2'], 0.1, 0.08, 1.7],
+  overload: [['shield-0'], 0.5, 0, 0.7], pulse: [['big-1'], 0.7, 0, 0.6]
 };
 
 export function createAudio(getSettings) {

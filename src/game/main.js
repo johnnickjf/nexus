@@ -10,23 +10,29 @@ import { World } from '../sim/world.js';
 import { COMBOS } from '../sim/effects.js';
 import { DATA } from '../sim/data.js';
 import { createSave, safeStorage } from '../save.js';
-import { loadAssets } from './assets.js';
+import { MAPS } from '../sim/maps.js';
+import { loadAssets, loadSector } from './assets.js';
 import { createAudio } from './audio.js';
 import { Battlefield } from './battlefield.js';
 import { UI } from './ui.js';
+import { Screens } from './screens.js';
 
 const SPEEDS = [1, 2, 3];
 const save = createSave(safeStorage());
 save.load();
 const audio = createAudio(() => save.get().settings);
 const app = new Application();
-let field, ui, world, demo = false, speed = 1, paused = false, slow = 1, runStars = 0, ended = false;
+let field, ui, screens, world, demo = false, speed = 1, paused = false, slow = 1, runStars = 0, ended = false, startBest = 0, busy = false;
 
-function newWorld(isDemo) {
+function newWorld(isDemo, mapId = 1, mode = 'normal') {
   demo = isDemo;
   speed = isDemo ? 1 : speed;
   paused = false; ended = false; runStars = 0; slow = 1;
-  world = new World({ mapId: 1, tree: isDemo ? null : save.get().tree, combos: COMBOS });
+  startBest = isDemo ? 0 : save.best(mapId, mode);
+  world = new World({
+    mapId, mode, combos: COMBOS, tree: isDemo ? null : save.get().tree,
+    abilities: isDemo ? [] : save.abilities(), cleared: save.best(mapId), completed: save.isMapCompleted(mapId)
+  });
   if (isDemo) {
     // Batalha de fundo da tela inicial: torres prontas e waves sem fim.
     world.coins = 1e5;
@@ -50,50 +56,95 @@ const view = () => ({ toWorld: (x, y) => field.toWorld(x, y), toScreen: (x, y) =
 function relayout() { field.layout(demo ? { top: 0, bottom: 0 } : ui.insets()); if (ui.selected) ui.placePanel(document.querySelector('#panel'), ui.selected); }
 
 // ── Fluxo ──────────────────────────────────────────────────────────────────
-function home() {
+const cover = on => gsap.to('#fade', { autoAlpha: on ? 1 : 0, duration: on ? 0.28 : 0.55, ease: 'power2.inOut' });
+
+// Escurece, troca o cenário e clareia já no lugar novo.
+async function travel(id, then) {
+  if (busy) return;
+  busy = true;
+  try {
+    await cover(true);
+    const release = await loadSector(id);
+    then();
+    if (release) release();
+  } catch (e) {
+    console.error(e);
+    ui.hint('Não deu para carregar este setor. Confira a internet e tente de novo.');
+  }
+  busy = false;
+  cover(false);
+}
+
+function home() { travel(1, showHome); }
+function showHome() {
+  field.showScene(true);
   newWorld(true);
   gsap.killTweensOf(field.focus);
   Object.assign(field.focus, { x: 700, y: 372, zoom: 1.5 });
   gsap.to(field.focus, { x: 520, duration: 26, yoyo: true, repeat: -1, ease: 'sine.inOut' });
-  const title = () => ui.title({ onPlay: play, onSettings: () => ui.settings(title) });
   title();
 }
+function title() {
+  field.showScene(true);
+  screens.title({ onPlay: play, onMap: () => map(), onTree: () => tree(title), onHelp: () => screens.help(title), onSettings: () => screens.settings(title) });
+}
 
-function play() {
-  gsap.killTweensOf(field.focus);
-  const from = { ...field.focus };
-  ui.hideScreen();
-  newWorld(false);
-  Object.assign(field.focus, from);
-  gsap.to(field.focus, { x: field.home.x, y: field.home.y, zoom: 1, duration: 1.3, ease: 'power3.inOut' });
-  gsap.fromTo('.top', { y: -110 }, { y: 0, duration: 0.9, delay: 0.4, ease: 'expo.out' });
-  gsap.fromTo('.bottom', { y: 190 }, { y: 0, duration: 0.9, delay: 0.5, ease: 'expo.out' });
-  gsap.delayedCall(1.2, () => !world.wave && ui.banner('Prepare a defesa', 'Clique num ponto livre para construir'));
+// Mapa e árvore ficam sobre o espaço, sem a batalha atrás.
+function map(opts = {}) {
+  document.body.dataset.mode = 'title';
+  if (!demo) { demo = true; ended = true; }
+  field.showScene(false);
+  audio.setMood('calma');
+  screens.map({ ...opts, onPlay: play, onTree: () => tree(() => map(opts)), onBack: home });
+}
+function tree(back) { field.showScene(false); screens.tree(back); }
+
+function play(id = 1, mode = 'normal') {
+  travel(id, () => {
+    screens.hide();
+    field.showScene(true);
+    gsap.killTweensOf(field.focus);
+    newWorld(false, id, mode);
+    Object.assign(field.focus, { x: field.home.x, y: field.home.y, zoom: 1.22 });
+    gsap.to(field.focus, { zoom: 1, duration: 1.5, ease: 'power3.out' });
+    gsap.fromTo('.top', { y: -110 }, { y: 0, duration: 0.9, delay: 0.3, ease: 'expo.out' });
+    gsap.fromTo('.bottom', { y: 190 }, { y: 0, duration: 0.9, delay: 0.4, ease: 'expo.out' });
+    const w = world;
+    gsap.delayedCall(0.9, () => world === w && !w.wave && ui.banner(w.map.place, w.towers.length ? '' : 'Clique num ponto livre para construir'));
+  });
 }
 
 function openMenu() {
   if (demo || ended) return;
   paused = true;
-  const back = () => ui.pauseMenu({
-    onResume: () => { paused = false; ui.hideScreen(); },
-    onRestart: play, onQuit: home, onSettings: () => ui.settings(back)
+  const w = world;
+  const back = () => screens.pause({
+    onResume: () => { paused = false; screens.hide(); },
+    onRestart: () => play(w.map.id, w.mode), onQuit: () => map({ select: w.map.id }),
+    onHelp: () => screens.help(back), onSettings: () => screens.settings(back)
   });
   back();
 }
 
-function finish(won) {
+function finish(won, info = {}) {
   if (ended) return;
   ended = true;
-  const w = world;
+  const w = world, id = w.map.id;
   ui.closeMenus();
   audio.setMood('silencio');
   audio.play(won ? 'vitoria' : 'derrota');
-  const record = save.recordWave(1, 'normal', w.wave);
+  const record = save.best(id, w.mode) > startBest, stars = runStars;
   slow = won ? 1 : 0.35;
   gsap.delayedCall(won ? 2.2 : 3.2, () => {
-    if (world !== w) return;
+    if (world !== w || demo) return;
     slow = 1;
-    ui.end({ won, world: w, stars: runStars, record, onAgain: play, onHome: home });
+    const show = () => screens.end({
+      won, world: w, stars, record, had: info.had, gift: info.gift,
+      onAgain: () => play(id, w.mode), onMap: () => map({ select: won && id < 10 ? id + 1 : id, fresh: info.had === false && id < 10 ? id + 1 : null }),
+      onNext: won && id < 10 && w.mode === 'normal' ? () => play(id + 1) : null,
+      onTree: () => tree(() => { field.showScene(true); show(); })
+    });
+    show();
     audio.setMood('calma');
   });
 }
@@ -138,19 +189,32 @@ function onEvent(e) {
     case 'sell': audio.play('sell'); break;
     case 'upgrade': audio.play('upgrade', { rate: e.tierUp ? 1 : 1.15 }); break;
     case 'missileLaunch': audio.play('missileFly', { pan: pan(e.x), stop: 1.1 }); break;
+    case 'trap': audio.play('freeze', { pan: pan(e.zone.x) }); break;
+    case 'droneLaunch': audio.play('droneUp', { pan: 0.4, stop: 0.9 }); break;
+    case 'droneShot': audio.play('droneShot', { pan: pan(e.drone.x) }); break;
+    case 'droneEnd': audio.play('move'); break;
+    case 'overload': audio.play('overload', { pan: pan(e.tower.x) }); break;
+    case 'pulse': audio.play('pulse'); break;
     case 'waveStart':
       audio.play('wave'); audio.play('gate', { pan: -0.7 });
       if (e.boss) { audio.setMood('boss'); } else { audio.setMood('combate'); ui.banner(`Wave ${e.wave}`); }
       break;
     case 'spawn':
-      if (e.enemy.isBoss) { audio.play('alarme'); ui.bossIntro(); field.look(170, 360, 1.5, 1.2); slow = 0.45; gsap.delayedCall(2, () => { slow = 1; }); }
+      if (save.firstTime(e.enemy.type) && !e.enemy.isBoss) ui.meet(e.enemy.type);
+      if (e.enemy.isBoss) { audio.play('alarme'); ui.bossIntro(e.enemy.type); field.look(e.enemy.x + 170, e.enemy.y, e.enemy.type === 'colossus' ? 1.35 : 1.5, 1.2); slow = 0.45; gsap.delayedCall(2, () => { slow = 1; }); }
       break;
     case 'waveClear':
-      runStars += e.stars; save.addStars(e.stars);
+      runStars += e.stars; save.addStars(e.stars); save.recordWave(world.map.id, world.mode, e.wave);
       audio.play('clear'); audio.setMood('calma');
-      if (e.wave < world.totalWaves) ui.banner('Wave limpa', `+${e.coins} moedas, +${e.stars} estrelas`);
+      if (e.wave < world.totalWaves) ui.banner('Wave limpa', `+${e.coins} moedas, +${e.stars} ${e.stars === 1 ? 'estrela' : 'estrelas'}`);
       break;
-    case 'victory': runStars += e.stars; save.addStars(e.stars); save.markMapComplete(1); finish(true); break;
+    case 'victory': {
+      const id = world.map.id, had = save.isMapCompleted(id), before = save.abilities();
+      save.addStars(e.stars);
+      runStars += e.stars + save.markMapComplete(id, e.medals);
+      finish(true, { had, gift: save.abilities().find(k => !before.includes(k)) });
+      break;
+    }
     case 'defeat': finish(false); break;
   }
 }
@@ -163,6 +227,14 @@ function slotAt(p, touch) {
   return best;
 }
 
+function aimAt(p, tower) {
+  const { id } = ui.aiming, needsTower = DATA.ABILITIES[id].target === 'tower';
+  if (needsTower && !tower) { audio.play('error'); return; }
+  world.cast(id, needsTower ? tower : p);
+  ui.closeMenus(); flush();
+}
+
+const KEYS = Object.fromEntries(Object.entries(DATA.ABILITIES).map(([id, a]) => [`Key${a.key}`, id]));
 function bindInput(c) {
   c.addEventListener('contextmenu', e => e.preventDefault());
   c.addEventListener('pointermove', e => {
@@ -170,10 +242,11 @@ function bindInput(c) {
     if (demo) return;
     const p = field.toWorld(e.clientX, e.clientY);
     if (ui.aiming) Object.assign(ui.aiming, p);
-    ui.hoverSlot = ui.aiming ? -1 : slotAt(p, e.pointerType === 'touch');
+    ui.hoverSlot = ui.aiming && DATA.ABILITIES[ui.aiming.id].target !== 'tower' ? -1 : slotAt(p, e.pointerType === 'touch');
     c.style.cursor = ui.aiming ? 'crosshair' : ui.hoverSlot >= 0 ? 'pointer' : 'default';
   });
   c.addEventListener('pointerdown', e => {
+    document.querySelector('#notice').classList.remove('on');
     if (demo || ended) return;
     const p = field.toWorld(e.clientX, e.clientY), touch = e.pointerType === 'touch', slot = slotAt(p, touch);
     const tower = slot >= 0 ? world.occupied[slot] : null;
@@ -182,7 +255,7 @@ function bindInput(c) {
       if (ui.busy) ui.closeMenus(); else if (tower) { world.sell(tower); flush(); }
       return;
     }
-    if (ui.aiming) { world.castMissile(p.x, p.y); ui.closeMenus(); flush(); return; }
+    if (ui.aiming) { aimAt(p, tower); return; }
     if (ui.moving) { if (slot >= 0 && !tower) world.move(ui.moving, slot); ui.closeMenus(); flush(); return; }
     if (tower) { if (ui.selected === tower) ui.closeMenus(); else ui.select(tower); return; }
     if (slot >= 0 && ui.buildType) {
@@ -196,13 +269,15 @@ function bindInput(c) {
     ui.closeMenus();
   });
   addEventListener('keydown', e => {
-    if (demo || ended || e.repeat || e.ctrlKey || e.metaKey) return;
-    const open = document.querySelector('#screen').classList.contains('on');
-    if (e.code === 'Escape') { if (open) { paused = false; ui.hideScreen(); } else if (ui.busy) ui.closeMenus(); else openMenu(); return; }
+    if (e.repeat || e.ctrlKey || e.metaKey || busy) return;
+    const open = screens.open;
+    if (e.code === 'Escape' && open) { if (screens.onBack) { audio.play('click'); screens.onBack(); } return; }
+    if (demo || ended) return;
+    if (e.code === 'Escape') { if (ui.busy) ui.closeMenus(); else openMenu(); return; }
     if (open) return;
     const n = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
     if (n >= 0) ui.pickBuild(['rail', 'ice', 'sniper', 'nova'][n]);
-    else if (e.code === 'KeyQ') ui.toggleAim();
+    else if (KEYS[e.code]) ui.useAbility(KEYS[e.code]);
     else if (e.code === 'Space') { e.preventDefault(); document.activeElement?.blur(); if (paused) paused = false; else actions.skip(); }
     else if (e.code === 'KeyF') actions.speed();
     else if (e.code === 'KeyP') actions.pause();
@@ -248,16 +323,18 @@ async function boot() {
   BitmapFont.install({ name: 'NexusNumbers', style: { fontFamily: 'Chakra Petch', fontSize: 64, fontWeight: '700', fill: '#ffffff', stroke: { color: '#070b14', width: 9, join: 'round' } }, chars: [['a', 'z'], ['A', 'Z'], ['0', '9'], ' +-!.ÇÃÉ'], resolution: 1 });
   field = new Battlefield(app);
   ui = new UI({ audio, save, actions });
+  screens = new Screens({ audio, save, onSettings: applySettings });
   bindInput(app.canvas);
-  home();
+  showHome();
   applySettings();
   app.renderer.on('resize', relayout);
-  if (import.meta.env.DEV) Object.defineProperty(window, 'nexus', { value: { get world() { return world; }, field, ui, app, play, home, set slow(v) { slow = v; } } });
+  if (import.meta.env.DEV) Object.defineProperty(window, 'nexus', { value: { get world() { return world; }, field, ui, screens, app, save, play, home, map, tree, MAPS, set slow(v) { slow = v; } } });
 
   const frame = dt => {
+    if (!field.on) { field.idle(dt); return; } // mapa ou árvore na frente: só o espaço se mexe
     const run = paused ? 0 : dt * slow * speed;
     if (run && !world.result) world.advance(run);
-    if (demo && world.waveState === 'betweenWaves') { world.wave = 5; world.breakElapsed = 1e9; world.coreHp = 20; }
+    if (demo && !ended && world.waveState === 'betweenWaves') { world.wave = 5; world.breakElapsed = 1e9; world.coreHp = 20; }
     flush();
     field.update(dt, paused ? 0 : dt * slow * Math.sqrt(speed), ui);
     if (!demo) ui.update({ speed, paused });
@@ -272,13 +349,14 @@ async function boot() {
   app.ticker.add(tick);
   if (import.meta.env.DEV) {
     // Avança quadro a quadro, para conferir efeitos sem depender do computador.
-    let clock = 0;
-    window.nexus.manual = () => { app.ticker.stop(); gsap.ticker.remove(gsap.updateRoot); clock = gsap.ticker.time; };
-    window.nexus.run = seconds => { for (let i = 0; i < seconds * 60; i++) { clock += 1 / 60; gsap.updateRoot(clock); frame(1 / 60); } app.render(); };
+    let clock = 0, root = gsap.updateRoot;
+    window.nexus.manual = () => { app.ticker.stop(); gsap.ticker.remove(root); clock = Math.max(clock, gsap.ticker.time); };
+    window.nexus.auto = () => { const ahead = clock - gsap.ticker.time; root = t => gsap.updateRoot(t + ahead); gsap.ticker.add(root); last = performance.now(); app.ticker.start(); };
+    window.nexus.run = (seconds, dt = 1 / 60) => { for (let t = 0; t < seconds; t += dt) { clock += dt; gsap.updateRoot(clock); frame(dt); } app.render(); };
   }
   document.querySelector('#load').classList.add('done');
 }
 boot().catch(e => {
   console.error(e);
-  document.querySelector('#load').innerHTML = '<p>Não foi possível iniciar o jogo neste navegador.<br><a href="./classico.html">Abrir a versão clássica</a></p>';
+  document.querySelector('#load').innerHTML = '<p>Não foi possível iniciar o jogo neste navegador.<br>Tente atualizar o navegador ou abrir em outro computador.</p>';
 });

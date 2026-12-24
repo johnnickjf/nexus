@@ -6,14 +6,18 @@ import { MATH_UTILS } from '../sim/math.js';
 import { T, SIN, TOWER_DIRS, FOE_DIRS, TOWER_SCALE, groundAngle, headingFrame, turn } from './assets.js';
 import { Particles } from './particles.js';
 
-const COLOR = { rail: 0x2dffc8, ice: 0x5dc8ff, sniper: 0xffd052, nova: 0xff6a3c, missile: 0xffa040 };
+const COLOR = { rail: 0x2dffc8, ice: 0x5dc8ff, sniper: 0xffd052, nova: 0xff6a3c, missile: 0xffa040, trap: 0x7fd8ff, drone: 0x6dffe0, overload: 0xffe04a, pulse: 0x8fb4ff };
 const FOE = {
   drone: { lift: 9, bob: 2.4, tint: 0xff7a30, hp: 26, shadow: 30, lane: 9 },
   shield: { lift: 10, bob: 1.6, tint: 0xff4a3a, hp: 30, shadow: 34, lane: 7 },
   tank: { lift: 6, bob: 0, tint: 0xff9a4a, hp: 40, shadow: 58, lane: 3 },
   ghost: { lift: 11, bob: 3.4, tint: 0xc85aff, hp: 32, shadow: 40, lane: 8 },
-  boss: { lift: 16, bob: 2.2, tint: 0xff3a4c, hp: 0, shadow: 120, lane: 0 }
+  boss: { lift: 16, bob: 2.2, tint: 0xff3a4c, hp: 0, shadow: 120, lane: 0, half: 50, jets: 11, bubble: 190 },
+  splitter: { lift: 9, bob: 2.2, tint: 0xffc23a, hp: 34, shadow: 46, lane: 6 },
+  colossus: { lift: 18, bob: 1.6, tint: 0xff3a4c, hp: 0, shadow: 176, lane: 0, half: 64, jets: 14, bubble: 250 }
 };
+// Cor do planeta ao fundo: muda a luz do lugar sem trocar a imagem.
+const PLANET = { 1: 0x8696a4, 2: 0xa9917c, 3: 0xbda36e, 4: 0x7f97b4, 5: 0xa07ca8, 6: 0x74ac92, 7: 0x8a94c0, 8: 0x7387c8, 9: 0xb87c70, 10: 0x6ca0d4 };
 const MUZZLE = { rail: 38, ice: 23, sniper: 46, nova: 20 };
 const MUZZLE_H = { rail: 14, ice: 13, sniper: 15, nova: 20 };
 const SHIELD = { blue: 0x5dc8ff, gold: 0xf0c040, red: 0xff3344 };
@@ -26,6 +30,7 @@ export class Battlefield {
     this.opts = { shake: true, damageNumbers: true, bloom: true };
     this.trauma = 0;
     this.time = 0;
+    this.on = true;
     this.focus = { x: 640, y: 360, zoom: 1 };
     this.pointer = { x: 0, y: 0 };
     this.ghost = { type: null, slot: -1, aim: null };
@@ -35,12 +40,13 @@ export class Battlefield {
     this.space = this.root.addChild(new Sprite({ texture: T.space, anchor: 0.5 }));
     this.planet = this.root.addChild(new Sprite({ texture: T.planet, anchor: 0.5, tint: 0x8696a4 }));
     this.cam = layer(this.root);
-    this.cam.addChild(new Sprite({ texture: T.sector, scale: 0.5, x: 640 - 960, y: 360 - 480 }));
+    this.sector = this.cam.addChild(new Sprite({ texture: T.sector, scale: 0.5, x: 640 - 960, y: 360 - 480 }));
     this.ground = layer(this.cam);
     this.flow = layer(this.ground);
     this.decals = layer(this.ground);
     this.rings = this.ground.addChild(new Graphics());
     this.slots = layer(this.ground);
+    this.zones = layer(this.ground);
     this.shadows = layer(this.ground);
     this.groundLight = layer(this.ground, { blendMode: 'add' });
     this.units = layer(this.cam, { sortableChildren: true });
@@ -90,11 +96,13 @@ export class Battlefield {
 
   setWorld(world) {
     this.world = world;
-    for (const l of [this.units, this.shadows, this.slots, this.shots]) l.removeChildren().forEach(c => c.destroy({ children: true }));
+    this.sector.texture = T.sector;
+    this.planet.tint = PLANET[world.map.id];
+    for (const l of [this.units, this.shadows, this.slots, this.shots, this.zones]) l.removeChildren().forEach(c => c.destroy({ children: true }));
     this.glow.clear(); this.smoke.clear();
     this.decalPool.forEach(d => { d.life = 0; d.s.alpha = 0; });
     this.textPool.forEach(t => { t.life = 0; t.t.visible = false; });
-    this.towerViews = new Map(); this.foeViews = new Map(); this.shotViews = new Map(); this.missiles = [];
+    this.towerViews = new Map(); this.foeViews = new Map(); this.shotViews = new Map(); this.zoneViews = new Map(); this.wingViews = new Map(); this.missiles = [];
     this.ghost = { type: null, slot: -1, aim: null };
 
     const path = world.map.path, core = path.at(-1);
@@ -119,6 +127,16 @@ export class Battlefield {
     this.ghostView.alpha = 0.75;
     this.ghostView.visible = false;
     world.towers.forEach(t => this.addTower(t));
+  }
+
+  // Liga ou desliga a batalha; o espaço continua ao fundo.
+  showScene(on) { this.on = on; this.cam.visible = on; }
+  idle(dt) {
+    this.time += dt;
+    const { width: W, height: H } = this.app.screen, px = this.pointer.x / W - 0.5, py = this.pointer.y / H - 0.5;
+    this.space.position.set(W / 2 - px * 14, H / 2 - py * 10);
+    this.planet.position.set(W * 0.44 - px * 30 + Math.sin(this.time * 0.02) * 18, H * 0.98 - py * 22);
+    this.planet.rotation = this.time * 0.0035;
   }
 
   // ── Câmera ───────────────────────────────────────────────────────────────
@@ -328,7 +346,7 @@ export class Battlefield {
       o.v.position.set(o.x, o.y - bob); o.v.zIndex = o.y;
       o.body.texture = o.flash.texture = T.foes[e.type][index];
       o.body.rotation = o.flash.rotation = rest * 0.9;
-      const off = e.isBoss ? -9 : -5;
+      const off = e.type === 'colossus' ? -13 : e.isBoss ? -9 : -5;
       o.body.y = o.flash.y = off;
       // surge de dentro do portal
       const inside = MATH_UTILS.clamp((e.pathProgress * w.map.pathLength - 4) / 26, 0, 1);
@@ -340,7 +358,7 @@ export class Battlefield {
 
       if (e.shield) {
         o.shieldHit = Math.max(0, o.shieldHit - dt * 4);
-        const s = (e.isBoss ? 190 : e.type === 'tank' ? 84 : 62) / 128 * (1 + o.shieldHit * 0.1);
+        const s = (c.bubble || (e.type === 'tank' || e.type === 'splitter' ? 84 : 62)) / 128 * (1 + o.shieldHit * 0.1);
         o.shield.visible = true;
         o.shield.tint = SHIELD[e.shield.type];
         o.shield.scale.set(s, s * 0.88);
@@ -362,10 +380,11 @@ export class Battlefield {
       o.trail -= dt;
       if (o.trail <= 0 && inside === 1) {
         o.trail = 0.045;
-        const bx = -Math.cos(o.angle), by = -Math.sin(o.angle) * SIN, L = e.isBoss ? 50 : 15;
+        const bx = -Math.cos(o.angle), by = -Math.sin(o.angle) * SIN, L = c.half || 15;
         if (e.type !== 'tank' && e.type !== 'shield') {
-          for (const s of e.isBoss ? [-11, 11] : [0]) this.glow.emit(T.fx.soft, o.x + bx * L - by * s, o.y + by * L - c.lift + bx * s * SIN - bob, { vx: bx * 46, vy: by * 46, size: e.isBoss ? 34 : 15, end: 4, life: e.isBoss ? 0.4 : 0.26, tint: c.tint, alpha: 0.75 });
+          for (const s of c.jets ? [-c.jets, c.jets] : [0]) this.glow.emit(T.fx.soft, o.x + bx * L - by * s, o.y + by * L - c.lift + bx * s * SIN - bob, { vx: bx * 46, vy: by * 46, size: e.isBoss ? 34 : 15, end: 4, life: e.isBoss ? 0.4 : 0.26, tint: c.tint, alpha: 0.75 });
         }
+        if (e.regen && !e.burn && e.hp < e.maxHp) this.glow.emit(T.fx.dot, o.x + rand(-52, 52), o.y - c.lift + rand(-34, 22), { vy: rand(-70, -30), size: 8, end: 1, life: 0.8, tint: 0xff8a94, fadeIn: 0.2 });
         if (e.burn) this.glow.emit(T.fx.smoke, o.x + rand(-9, 9), o.y - c.lift + rand(-6, 4), { vy: -52, vx: rand(-9, 9), size: 13, end: 25, life: 0.42, tint: Math.random() < 0.5 ? 0xff7a2a : 0xffc24a, alpha: 0.9, rot: rand(0, 6) });
         if (e.slow && Math.random() < 0.6) this.glow.emit(T.fx.dot, o.x + rand(-13, 13), o.y - c.lift + rand(-12, 8), { vy: 14, size: 5, end: 1, life: 0.6, tint: 0xbfeaff });
         if (e.hasLightning) { const a = rand(0, 6.28); this.glow.emit(T.fx.streak, o.x + Math.cos(a) * 11, o.y - c.lift + Math.sin(a) * 10, { rot: a, size: 30, end: 12, w: 1, h: 0.8, life: 0.14, tint: 0xfff27a }); this.glow.emit(T.fx.streak, o.x + bx * 30, o.y + by * 30 - c.lift, { rot: Math.atan2(-by, -bx), size: 62, end: 30, life: 0.22, tint: 0xffe95a, alpha: 0.5 }); }
@@ -522,6 +541,43 @@ export class Battlefield {
         this.missiles.push({ s, x: e.x, y: e.y, at: this.world.time + e.delay, delay: e.delay, radius: e.radius });
         break;
       }
+      case 'trap': {
+        const { x, y, radius: r } = e.zone;
+        g.emit(fx.ring, x, y, { size: 30, end: r * 2.6, h: SIN, life: 0.5, tint: COLOR.trap, keep: true });
+        for (let i = 0; i < 26; i++) { const a = rand(0, 6.28), d = rand(0.2, 1) * r; g.emit(fx.ice, x + Math.cos(a) * d * 0.3, y + Math.sin(a) * d * 0.3 * SIN, { rot: a, vx: Math.cos(a) * d * 4, vy: Math.sin(a) * d * 3.2 - 30, drag: 4.5, grav: 90, size: rand(14, 30), end: 6, life: rand(0.4, 0.8), tint: 0xd8f4ff }); }
+        this.light(x, y, r * 3, COLOR.trap, 1, 0.6);
+        this.shake(0.2);
+        break;
+      }
+      case 'droneLaunch': g.emit(fx.ring, e.drone.x, e.drone.y, { size: 40, end: 260, h: SIN, life: 0.6, tint: COLOR.drone, keep: true }); break;
+      case 'droneShot': {
+        const v = this.wingViews.get(e.drone), to = this.foePoint(e.target);
+        if (!v) break;
+        const s = v.side = -(v.side || 1), fx0 = v.x + Math.cos(v.angle) * 15 - Math.sin(v.angle) * 8 * s, fy0 = v.y + (Math.sin(v.angle) * 15 + Math.cos(v.angle) * 8 * s) * SIN;
+        const dx = to.x - fx0, dy = to.y - fy0, L = Math.hypot(dx, dy), rot = Math.atan2(dy, dx);
+        g.emit(fx.beam, fx0 + dx / 2, fy0 + dy / 2, { rot, size: 128, w: L / 128, h: 0.13, life: 0.13, tint: COLOR.drone, keep: true });
+        g.emit(fx.flare, fx0, fy0, { size: 26, end: 8, life: 0.09, tint: 0xffffff });
+        this.sparks(to.x, to.y, 3, COLOR.drone, { dir: rot, spread: 2, speed: 180, size: 9 });
+        break;
+      }
+      case 'droneEnd': { const v = this.wingViews.get(e.drone); if (v) g.emit(fx.ring, v.x, v.y, { size: 60, end: 8, life: 0.4, tint: COLOR.drone }); break; }
+      case 'overload': {
+        const { x, y } = e.tower, o = this.towerViews.get(e.tower);
+        if (o) gsap.fromTo(o, { white: 1 }, { white: 0, duration: 0.6 });
+        g.emit(fx.ring, x, y, { size: 200, end: 40, h: SIN, life: 0.35, tint: COLOR.overload });
+        this.sparks(x, y - 14, 26, COLOR.overload, { speed: 260, life: 0.6 });
+        this.light(x, y, 200, COLOR.overload, 1, 0.7);
+        break;
+      }
+      case 'pulse': {
+        for (let i = 0; i < 3; i++) this.later(i * 0.12, () => g.emit(fx.ring, e.x, e.y, { size: 60, end: 2700, h: SIN, life: 1.15, tint: i ? COLOR.pulse : 0xffffff, alpha: 0.9 - i * 0.2, keep: true }));
+        this.burst(e.x, e.y - 20, 60, COLOR.pulse, { hot: 0xe0ecff, smoke: 0 });
+        this.light(e.x, e.y, 520, COLOR.pulse, 1, 1);
+        this.shockwave(e.x, e.y, 1.7);
+        this.shake(0.35);
+        for (const [f] of this.foeViews) { const p = this.foePoint(f); this.later(Math.hypot(p.x - e.x, p.y - e.y) / 2300, () => this.sparks(p.x, p.y, 7, COLOR.pulse, { speed: 150 })); }
+        break;
+      }
       case 'waveStart': this.light(this.gate.x, this.gate.y + 15, 260, 0xff5a3c, 1, 1.2); break;
       case 'defeat': this.defeatFx(); break;
       case 'victory': this.victoryFx(); break;
@@ -529,7 +585,7 @@ export class Battlefield {
   }
 
   killFx({ enemy: e, reward, source }) {
-    const p = this.foePoint(e), o = this.foeViews.get(e), c = FOE[e.type];
+    const p = this.foePoint(e), c = FOE[e.type];
     if (e.isBoss) {
       for (let i = 0; i < 9; i++) this.later(i * 0.11, () => { this.burst(p.x + rand(-54, 54), p.y + rand(-28, 28), rand(26, 44), i % 2 ? 0xff5a3a : 0xffa040, { ring: false }); this.shake(0.16); });
       this.later(1.02, () => {
@@ -542,13 +598,12 @@ export class Battlefield {
       });
       return;
     }
-    const r = e.type === 'tank' ? 40 : 23;
+    const r = e.type === 'tank' ? 40 : e.type === 'splitter' ? 32 : 23;
     this.burst(p.x, p.y, r, source === 'ice' ? 0x7fd0ff : c.tint, { smoke: 0.7 });
     this.debris(p.x, p.y, e.type === 'tank' ? 18 : 9, c.tint, e.type === 'tank' ? 1.3 : 0.9);
     if (e.slow) for (let i = 0; i < 9; i++) { const a = rand(0, 6.28); this.glow.emit(T.fx.ice, p.x, p.y, { rot: a, vx: Math.cos(a) * 170, vy: Math.sin(a) * 130, drag: 3, size: rand(12, 24), end: 5, life: 0.55, tint: 0xc8f0ff }); }
     if (e.type === 'tank') { this.scorch(p.x, e.y, 34); this.shake(0.12); }
     this.text(`+${reward}`, p.x, p.y - 16, { size: 15, tint: 0xffd052, life: 0.9 });
-    void o;
   }
 
   defeatFx() {
@@ -603,15 +658,71 @@ export class Battlefield {
     if (ui.selected) this.drawRing(ui.selected.x, ui.selected.y, ui.selected.range, COLOR[ui.selected.type]);
   }
 
+  // ── Habilidades ──────────────────────────────────────────────────────────
+  updateAbilities(dt) {
+    const w = this.world, g = this.glow, fx = T.fx;
+    for (const z of w.zones) {
+      let v = this.zoneViews.get(z);
+      if (!v) {
+        v = this.zones.addChild(new Container());
+        v.position.set(z.x, z.y);
+        const k = z.radius / 62;
+        v.addChild(new Sprite({ texture: fx.soft, anchor: 0.5, tint: 0x3f9fe0, scale: { x: k * 1.5, y: k * 1.5 * SIN }, alpha: 0.75 }));
+        v.addChild(new Sprite({ texture: fx.ring, anchor: 0.5, tint: COLOR.trap, blendMode: 'add', scale: { x: k, y: k * SIN } }));
+        const spikes = Array.from({ length: 22 }, () => ({ a: rand(0, 6.28), d: Math.sqrt(rand(0.06, 0.92)) * z.radius, h: rand(0.16, 0.34) }));
+        spikes.map(s => ({ ...s, x: Math.cos(s.a) * s.d, y: Math.sin(s.a) * s.d * SIN })).sort((a, b) => a.y - b.y).forEach((s, i) => {
+          const p = v.addChild(new Sprite({ texture: fx.ice, anchor: { x: 0.18, y: 0.5 }, tint: i % 3 ? 0xa8e2ff : 0xe8f9ff, x: s.x, y: s.y, rotation: -Math.PI / 2 + s.x / z.radius * 0.5, scale: 0 }));
+          gsap.to(p.scale, { x: s.h * 1.2, y: s.h * 1.5, duration: 0.35, delay: s.d / z.radius * 0.18, ease: 'back.out(2.2)' });
+        });
+        this.zoneViews.set(z, v);
+      }
+      v.alpha = Math.min(1, (z.until - w.time) / 0.8);
+      if (Math.random() < dt * 16) { const a = rand(0, 6.28), d = rand(0, z.radius); this.smoke.emit(fx.smoke, z.x + Math.cos(a) * d, z.y + Math.sin(a) * d * SIN, { vx: rand(-12, 12), vy: rand(-22, -6), size: 22, end: 54, life: rand(0.9, 1.6), tint: 0x9fdcff, alpha: 0.16, fadeIn: 0.3, rot: a }); }
+      if (Math.random() < dt * 14) g.emit(fx.dot, z.x + rand(-1, 1) * z.radius * 0.8, z.y + rand(-1, 1) * z.radius * 0.6, { vy: rand(-40, -14), size: 5, end: 1, life: 0.9, tint: 0xd8f6ff });
+    }
+    for (const [z, v] of this.zoneViews) if (!w.zones.includes(z)) { this.zoneViews.delete(z); v.destroy({ children: true }); }
+
+    for (const d of w.drones) {
+      let v = this.wingViews.get(d);
+      if (!v) {
+        const s = this.shots.addChild(new Sprite({ anchor: 0.5, scale: 0.62 })), shadow = this.shadows.addChild(new Sprite({ texture: fx.scorch, anchor: 0.5, tint: 0, alpha: 0.5, scale: { x: 0.4, y: 0.4 * SIN } }));
+        v = { s, shadow, angle: Math.PI, bank: 0 };
+        this.wingViews.set(d, v);
+      }
+      const age = w.time - d.from, high = 34 + 90 * Math.max(0, 1 - age * 2) ** 2 + 240 * Math.max(0, 1 - (d.until - w.time) * 1.6) ** 2;
+      const aim = d.target && !d.target.dead ? groundAngle(d.target.x - d.x, d.target.y - d.y) : groundAngle(d.vx, d.vy);
+      v.angle = turn(v.angle, aim, 1 - Math.exp(-dt * 9));
+      const { index, rest } = headingFrame(v.angle, FOE_DIRS);
+      v.x = d.x + d.vx * w.acc; v.y = d.y + d.vy * w.acc - high - Math.sin(this.time * 5) * 2;
+      v.s.texture = T.wing[index]; v.s.rotation = rest * 0.9; v.s.position.set(v.x, v.y);
+      v.shadow.position.set(d.x + 8, d.y + 8);
+      const bx = -Math.cos(v.angle), by = -Math.sin(v.angle) * SIN;
+      if (dt) g.emit(fx.soft, v.x + bx * 16, v.y + by * 16, { vx: bx * 60, vy: by * 60, size: 18, end: 3, life: 0.28, tint: COLOR.drone, alpha: 0.7 });
+    }
+    for (const [d, v] of this.wingViews) if (!w.drones.includes(d)) { this.wingViews.delete(d); v.s.destroy(); v.shadow.destroy(); }
+
+    for (const [t, o] of this.towerViews) {
+      if (t.overloadUntil <= w.time) continue;
+      o.flash.alpha = Math.max(o.flash.alpha, 0.22 + 0.16 * Math.sin(this.time * 26));
+      if (Math.random() < dt * 30) { const a = rand(0, 6.28); g.emit(fx.streak, t.x + Math.cos(a) * rand(12, 26), t.y - 14 + Math.sin(a) * rand(10, 20), { rot: rand(0, 6.28), size: rand(22, 44), end: 10, life: 0.13, tint: COLOR.overload }); }
+      if (Math.random() < dt * 4) g.emit(fx.ring, t.x, t.y, { size: 70, end: 116, h: SIN, life: 0.4, tint: COLOR.overload, alpha: 0.7 });
+    }
+  }
+
   updateReticle(ui) {
-    const g = this.reticle.clear(), R = DATA.ABILITIES.missile.radius;
-    const target = (x, y, u, tint) => {
+    const g = this.reticle.clear(), aim = ui.aiming, A = aim && DATA.ABILITIES[aim.id];
+    const target = (x, y, u, tint, R = DATA.ABILITIES.missile.radius) => {
       g.ellipse(x, y, R, R * SIN).fill({ color: tint, alpha: 0.09 + u * 0.12 }).ellipse(x, y, R, R * SIN).stroke({ color: tint, width: 2, alpha: 0.9 });
       const k = R * (1.7 - 0.7 * u);
       for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + this.time * 0.8; g.moveTo(x + Math.cos(a) * k, y + Math.sin(a) * k * SIN).lineTo(x + Math.cos(a) * (k - 24), y + Math.sin(a) * (k - 24) * SIN).stroke({ color: tint, width: 3 }); }
       g.circle(x, y, 3).fill(tint);
     };
-    if (ui.aiming) target(ui.aiming.x, ui.aiming.y, 0.4, 0xffa040);
+    if (A && A.target === 'point') target(aim.x, aim.y, 0.4, COLOR[aim.id], A.radius);
+    if (A && A.target === 'path') { const p = MATH_UTILS.nearestOnPath(this.world.map.path, aim.x, aim.y); target(p.x, p.y, 0.6, COLOR[aim.id], A.radius); }
+    if (A && A.target === 'tower') for (const t of this.world.towers) {
+      const hot = ui.hoverSlot === t.slotIndex, r = hot ? 46 : 38 + 3 * Math.sin(this.time * 6);
+      g.ellipse(t.x, t.y, r, r * SIN).fill({ color: COLOR.overload, alpha: hot ? 0.25 : 0.08 }).ellipse(t.x, t.y, r, r * SIN).stroke({ color: COLOR.overload, width: hot ? 4 : 2, alpha: hot ? 1 : 0.7 });
+    }
     this.missiles = this.missiles.filter(m => {
       const u = 1 - (m.at - this.world.time) / m.delay;
       if (u >= 1 || this.world.result) { m.s.destroy(); return false; }
@@ -641,6 +752,7 @@ export class Battlefield {
     this.updateTowers(simDt);
     this.updateFoes(simDt);
     this.updateShots();
+    this.updateAbilities(simDt);
     this.updateSlots(dt, ui);
     this.updateReticle(ui);
 

@@ -3,21 +3,7 @@ import { DATA } from '../sim/data.js';
 import { Tower, PATHS } from '../sim/tower.js';
 import { bestPanelSpot } from '../sim/layout.js';
 import { portrait } from './assets.js';
-
-const TYPES = ['rail', 'ice', 'sniper', 'nova'];
-const INFO = {
-  rail: { role: 'Tiro rápido', tip: 'Boa contra grupos fracos. Não atinge inimigos com escudo.' },
-  ice: { role: 'Desacelera', tip: 'Segura a fila para as outras torres. Não afeta inimigos elétricos.' },
-  sniper: { role: 'Longo alcance', tip: 'Dano alto num alvo só. Quebra escudos de longe.' },
-  nova: { role: 'Explosão', tip: 'Atinge em área e deixa queimando. Dano extra em quem está lento.' }
-};
-const FOE_NAME = { drone: 'Drone', shield: 'Sentinela', tank: 'Tanque', ghost: 'Espectro', boss: 'Boss' };
-const PLACE = { 1: 'Doca Orbital' };
-const $ = (s, r = document) => r.querySelector(s);
-const el = (tag, cls, html = '') => { const e = document.createElement(tag); if (cls) e.className = cls; e.innerHTML = html; return e; };
-const COIN = '<svg class="ico coin" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1l8 4.6v8.8L10 19l-8-4.6V5.6z"/><path d="M10 5l4.4 2.5v5L10 15l-4.4-2.5v-5z"/></svg>';
-const STAR = '<svg class="ico star" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1l2.7 6 6.3.7-4.7 4.3 1.3 6.4L10 15.2 4.4 18.4l1.3-6.4L1 7.7 7.3 7z"/></svg>';
-const fmt = n => String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, '.');
+import { $, ABILITY_ICON, COIN, FOE_INFO, STAR, TOWER_INFO as INFO, TYPES, el, fmt, two } from './info.js';
 
 export class UI {
   constructor({ audio, save, actions }) {
@@ -42,18 +28,18 @@ export class UI {
         <div class="plate purse"><span class="coins" title="Moedas da partida">${COIN}<b id="u-coins">0</b></span><span class="stars" title="Estrelas para a árvore">${STAR}<b id="u-stars">0</b></span>
           <div class="ctl"><button id="b-speed" title="Velocidade (F)">1×</button><button id="b-pause" title="Pausar (P)" aria-label="Pausar"><i class="i-pause"></i></button><button id="b-menu" title="Menu (Esc)" aria-label="Menu"><i class="i-menu"></i></button></div></div>
       </header>
-      <div class="bossbar" id="bossbar"><b>Destruidor</b><div class="bb"><i id="u-boss"></i><em id="u-bossghost"></em></div></div>
+      <div class="bossbar" id="bossbar"><b id="u-bossname"></b><div class="bb"><i id="u-boss"></i><em id="u-bossghost"></em></div></div>
       <div class="banner" id="banner"><b></b><span></span></div>
       <footer class="bottom">
         <div class="plate next" id="next"><div class="next-head"><b id="u-next"></b><span id="u-timer"></span></div><div class="foes" id="u-foes"></div>
           <button class="go" id="b-go"><span>Iniciar wave</span><kbd>Espaço</kbd></button></div>
         <div class="cards" id="cards"></div>
-        <button class="ability" id="b-missile" title="Míssil (Q)"><span class="ab-ico"><svg viewBox="0 0 48 48"><path d="M38 4c-9 1-15 5-20 12l-8 2-5 7 8 1 9 9 1 8 7-5 2-8c7-5 11-11 12-20zM30 14a4 4 0 110 8 4 4 0 010-8zM9 33c-3 2-4 6-4 10 4 0 8-1 10-4z"/></svg></span><b>Míssil</b><kbd>Q</kbd><i class="cool"></i><em class="cd"></em></button>
+        <div class="abilities" id="abilities"></div>
       </footer>
       <div class="buildmenu" id="buildmenu" hidden></div>
       <aside class="panel" id="panel" hidden></aside>
       <button class="undo" id="undo" hidden></button>
-      <div class="paused" id="paused" hidden><b>Pausado</b><span>Espaço ou P para continuar</span></div><div class="hint" id="hint"></div>
+      <div class="paused" id="paused" hidden><b>Pausado</b><span>Espaço ou P para continuar</span></div><div class="hint" id="hint"></div><div class="notice" id="notice"></div>
       <div class="vignette" id="vignette"></div><div class="bars" id="bars"></div>`;
 
     const cards = $('#cards');
@@ -67,7 +53,6 @@ export class UI {
       cards.append(b);
     });
     $('#b-go').onclick = () => this.actions.skip();
-    $('#b-missile').onclick = () => this.toggleAim();
     $('#b-speed').onclick = () => this.actions.speed();
     $('#b-pause').onclick = () => this.actions.pause();
     $('#b-menu').onclick = () => this.actions.menu();
@@ -79,12 +64,30 @@ export class UI {
     this.world = world;
     this.cache = {};
     this.panelKey = null;
-    $('#u-sector').textContent = `Setor ${String(world.map.id).padStart(2, '0')}`;
-    $('#u-place').textContent = PLACE[world.map.id] || world.map.tagline;
+    this.infinite = world.mode === 'infinite';
+    $('#u-sector').textContent = `Setor ${two(world.map.id)}${this.infinite ? ', infinito' : ''}`;
+    $('#u-place').textContent = world.map.place;
     $('#u-cells').innerHTML = '<i></i>'.repeat(world.coreMaxHp);
-    $('#u-ticks').innerHTML = Array.from({ length: world.totalWaves }, (_, i) => `<i class="${(i + 1) % 5 ? '' : 'boss'}"></i>`).join('');
+    $('#u-ticks').innerHTML = Array.from({ length: this.infinite ? 10 : world.totalWaves }, (_, i) => `<i class="${(i + 1) % 5 ? '' : 'boss'}"></i>`).join('');
+    this.buildAbilities();
     this.closeMenus();
     $('#bossbar').classList.remove('on');
+    $('#notice').classList.remove('on');
+  }
+
+  buildAbilities() {
+    const box = $('#abilities'), list = this.world.abilities;
+    box.className = `abilities n${list.length}`;
+    box.innerHTML = '';
+    for (const id of list) {
+      const a = DATA.ABILITIES[id], b = el('button', `ability a-${id}`, `<span class="ab-ico">${ABILITY_ICON[id]}</span><b>${a.short || a.name}</b><kbd>${a.key}</kbd><i class="cool"></i><em class="cd"></em>`);
+      b.dataset.id = id;
+      b.setAttribute('aria-label', `${a.name}, tecla ${a.key}`);
+      b.onclick = () => this.useAbility(id);
+      b.onpointerenter = e => { if (e.pointerType === 'mouse' && !this.busy) this.hint(`${a.name} (${a.key}): ${a.tip}`); };
+      b.onpointerleave = () => { if (!this.busy) this.hint(''); };
+      box.append(b);
+    }
   }
 
   insets() {
@@ -112,14 +115,20 @@ export class UI {
     this.hint(INFO[type].tip);
   }
 
-  toggleAim() {
-    if (this.aiming) { this.closeMenus(); return; }
-    if (this.world.abilityLeft('missile') > 0 || this.world.result) { this.audio.play('error'); return; }
+  // Habilidade com alvo entra em mira; sem alvo dispara na hora.
+  useAbility(id) {
+    const a = DATA.ABILITIES[id], w = this.world;
+    if (!a || !w.abilities.includes(id)) return;
+    if (this.aiming && this.aiming.id === id) { this.closeMenus(); return; }
+    if (!w.canCast(id)) { this.audio.play('error'); this.nudge(id); return; }
     this.closeMenus();
+    if (a.target === 'none') { w.cast(id); this.actions.flush(); return; }
+    if (a.target === 'tower' && !w.towers.length) { this.audio.play('error'); this.hint('Construa uma torre antes de usar a Sobrecarga.'); return; }
     this.audio.play('select');
-    this.aiming = { x: 640, y: 360 };
-    this.hint('Clique onde o Míssil deve cair. Ele leva 1 segundo para chegar.');
+    this.aiming = { id, x: 640, y: 360 };
+    this.hint(a.aim);
   }
+  nudge(id) { gsap.fromTo(`.ability[data-id=${id}]`, { x: -5 }, { x: 0, duration: 0.35, ease: 'elastic.out(2, .3)', clearProps: 'transform' }); }
 
   hint(t) { const h = $('#hint'); h.textContent = t; h.classList.toggle('on', !!t); }
 
@@ -199,8 +208,18 @@ export class UI {
     gsap.timeline().fromTo(b, { opacity: 0, scaleX: 0.6, letterSpacing: '0.6em' }, { opacity: 1, scaleX: 1, letterSpacing: '0.12em', duration: 0.45, ease: 'expo.out' }).to(b, { opacity: 0, y: -14, duration: 0.35, ease: 'power2.in' }, cls ? '+=1.9' : '+=1.0').set(b, { y: 0 });
   }
 
-  bossIntro() {
-    this.banner('Alerta máximo', 'Destruidor se aproximando', 'boss');
+  // Apresenta um inimigo na primeira vez que ele aparece.
+  meet(type) {
+    const n = $('#notice'), f = FOE_INFO[type];
+    n.innerHTML = `<div><small>Inimigo novo</small><b>${f.name}</b><p>${f.tip}</p></div>`;
+    n.prepend(portrait(type, 0, 150));
+    n.classList.add('on');
+    clearTimeout(this.noticeTimer);
+    this.noticeTimer = setTimeout(() => n.classList.remove('on'), 7000);
+  }
+
+  bossIntro(type) {
+    this.banner(type === 'colossus' ? 'Colosso' : 'Alerta máximo', type === 'colossus' ? 'Ele se recupera sozinho. Coloque fogo nele.' : 'Destruidor se aproximando', 'boss');
     const v = $('#vignette');
     gsap.fromTo(v, { opacity: 0 }, { opacity: 0.9, duration: 0.4, repeat: 5, yoyo: true, ease: 'sine.inOut' });
     $('#bars').classList.add('on');
@@ -230,8 +249,9 @@ export class UI {
       [...$('#u-cells').children].forEach((c, i) => c.classList.toggle('off', i >= v));
     });
     this.set('wave', `${w.wave}${w.waveState}`, () => {
-      $('#u-wave').textContent = w.wave ? `Wave ${w.wave} de ${w.totalWaves}` : 'Preparação';
-      [...$('#u-ticks').children].forEach((c, i) => { c.classList.toggle('done', i < w.wave - (br ? 0 : 1)); c.classList.toggle('now', !br && i === w.wave - 1); });
+      $('#u-wave').textContent = w.wave ? (this.infinite ? `Wave ${w.wave}` : `Wave ${w.wave} de ${w.totalWaves}`) : 'Preparação';
+      const wave = this.infinite && w.wave ? (w.wave - 1) % 10 + 1 : w.wave;
+      [...$('#u-ticks').children].forEach((c, i) => { c.classList.toggle('done', i < wave - (br ? 0 : 1)); c.classList.toggle('now', !br && i === wave - 1); });
       const last = w.wave >= w.totalWaves;
       $('#next').classList.toggle('idle', !br);
       $('#next').classList.toggle('last', last);
@@ -241,8 +261,8 @@ export class UI {
       if (last) return;
       const pv = w.preview;
       pv.types.forEach(({ type, count }) => {
-        const d = el('span', `foe${type === 'boss' ? ' isboss' : ''}`, `<b>${count}</b>`);
-        d.title = `${count} × ${FOE_NAME[type]}`;
+        const d = el('span', `foe${DATA.ENEMIES[type].isBoss ? ' isboss' : ''}`, `<b>${count}</b>`);
+        d.title = `${count} × ${FOE_INFO[type].name}`;
         d.prepend(portrait(type, 0, 72));
         f.append(d);
       });
@@ -252,74 +272,18 @@ export class UI {
     this.set('speed', speed, v => { $('#b-speed').textContent = `${v}×`; $('#b-speed').classList.toggle('on', v > 1); });
     this.set('paused', paused, v => { $('#b-pause').innerHTML = `<i class="i-${v ? 'play' : 'pause'}"></i>`; $('#b-pause').classList.toggle('on', v); $('#paused').hidden = !v; });
     this.set('build', this.buildType, v => document.querySelectorAll('.card').forEach(c => c.classList.toggle('on', c.dataset.type === v)));
-    const left = w.abilityLeft('missile');
-    this.set('cd', left > 0 ? Math.ceil(left) : 0, (v, old) => { $('#b-missile .cd').textContent = v || ''; $('#b-missile').classList.toggle('ready', !v); if (!v && old) this.audio.play('upgrade'); });
-    $('#b-missile').style.setProperty('--cool', left / DATA.ABILITIES.missile.cooldown);
-    this.set('aim', !!this.aiming, v => $('#b-missile').classList.toggle('on', v));
+    for (const id of w.abilities) {
+      const left = w.abilityLeft(id), b = $(`.ability[data-id=${id}]`);
+      this.set(`cd-${id}`, left > 0 ? Math.ceil(left) : 0, (v, old) => { $('.cd', b).textContent = v || ''; b.classList.toggle('ready', !v); if (!v && old) this.audio.play('upgrade', { volume: 0.7 }); });
+      b.style.setProperty('--cool', left / DATA.ABILITIES[id].cooldown);
+      this.set(`aim-${id}`, this.aiming?.id === id, v => b.classList.toggle('on', v));
+    }
     const boss = w.enemies.filter(e => e.isBoss).sort((a, b) => b.pathProgress - a.pathProgress)[0];
-    this.set('boss', boss ? boss.id : 0, v => { $('#bossbar').classList.toggle('on', !!v); });
+    this.set('boss', boss ? boss.id : 0, v => { $('#bossbar').classList.toggle('on', !!v); if (boss) $('#u-bossname').textContent = FOE_INFO[boss.type].name; });
     if (boss) { const r = Math.max(0, boss.hp / boss.maxHp); $('#u-boss').style.transform = `scaleX(${r})`; $('#u-bossghost').style.transform = `scaleX(${r})`; }
     const undo = w.undo ? Math.ceil(w.undo.until - w.time) : 0;
     this.set('undo', undo, v => { $('#undo').hidden = !v; $('#undo').innerHTML = `Desfazer venda <b>${v}s</b><kbd>U</kbd>`; });
     if (this.selected) this.drawPanel();
     if (this.menuSlot >= 0) document.querySelectorAll('.rb').forEach((b, i) => b.classList.toggle('poor', w.coins < DATA.TOWERS[TYPES[i]].cost));
-  }
-
-  // ── Telas cheias ─────────────────────────────────────────────────────────
-  screen(html, cls = '') {
-    const s = $('#screen');
-    s.className = `screen on ${cls}`;
-    s.innerHTML = html;
-    s.scrollTop = 0;
-    s.querySelectorAll('button').forEach(b => { b.addEventListener('pointerenter', () => this.audio.play('hover')); b.addEventListener('click', () => this.audio.play('click')); });
-    return s;
-  }
-  hideScreen() { const s = $('#screen'); s.className = 'screen'; s.innerHTML = ''; }
-
-  title({ onPlay, onSettings }) {
-    document.body.dataset.mode = 'title';
-    const s = this.screen(`
-      <div class="title-in"><p class="kicker">Tower defense orbital</p><h1>NEXUS<br>LAND<i>.</i></h1>
-        <p class="lead">A doca caiu. Entre a frota e o núcleo, só restam as suas torres.</p>
-        <button class="play"><b>Defender o Setor 01</b><small>${this.save.isMapCompleted(1) ? 'Concluído' : 'Doca Orbital, 10 waves'}</small></button>
-        <nav><button class="s">Configurações</button><a href="./classico.html">Versão clássica, 10 setores</a></nav></div>
-      <p class="credit"><a href="${DATA.SUPPORT_URL}" target="_blank" rel="noopener">Johnnick F. Landim</a></p>`, 'title');
-    $('.play', s).onclick = onPlay;
-    $('.s', s).onclick = onSettings;
-    gsap.from('.title-in > *', { x: -40, opacity: 0, duration: 0.8, stagger: 0.09, ease: 'expo.out', delay: 0.15 });
-  }
-
-  settings(onBack) {
-    const st = this.save.get().settings;
-    const range = (k, l) => `<label class="row"><span>${l}</span><input type="range" min="0" max="1" step="0.05" value="${st[k]}" data-k="${k}"></label>`;
-    const check = (k, l) => `<label class="row"><span>${l}</span><input type="checkbox" data-k="${k}" ${st[k] ? 'checked' : ''}></label>`;
-    const s = this.screen(`<div class="sheet"><h2>Configurações</h2>
-      ${range('masterVolume', 'Volume geral')}${range('musicVolume', 'Música')}${range('sfxVolume', 'Efeitos')}
-      ${check('shake', 'Tremor de tela')}${check('damageNumbers', 'Números de dano')}${check('showFps', 'Mostrar quadros por segundo')}
-      <label class="row"><span>Qualidade</span><select data-k="quality"><option value="auto">Automática</option><option value="alta">Alta</option><option value="baixa">Baixa</option></select></label>
-      <button class="main back">Voltar</button></div>`, 'dim');
-    $('select', s).value = st.quality;
-    s.querySelectorAll('[data-k]').forEach(i => { i.oninput = () => { this.save.updateSettings({ [i.dataset.k]: i.type === 'checkbox' ? i.checked : i.type === 'range' ? +i.value : i.value }); this.actions.settings(); }; });
-    $('.back', s).onclick = onBack;
-  }
-
-  pauseMenu({ onResume, onRestart, onQuit, onSettings }) {
-    const s = this.screen(`<div class="sheet"><h2>Pausado</h2><button class="main r">Continuar</button><button class="n">Recomeçar o setor</button><button class="s">Configurações</button><button class="q">Sair para o início</button>
-      <p class="keys"><kbd>1</kbd>–<kbd>4</kbd> torres <kbd>Q</kbd> Míssil <kbd>Espaço</kbd> iniciar wave <kbd>F</kbd> velocidade <kbd>P</kbd> pausa <kbd>U</kbd> desfazer venda</p></div>`, 'dim');
-    $('.r', s).onclick = onResume; $('.n', s).onclick = onRestart; $('.q', s).onclick = onQuit; $('.s', s).onclick = onSettings;
-  }
-
-  end({ won, world, stars, record, onAgain, onHome }) {
-    const all = [...world.towers].sort((a, b) => b.damageDealt - a.damageDealt), mvp = all[0];
-    const total = all.reduce((n, t) => n + t.damageDealt, 0) || 1;
-    const s = this.screen(`<div class="result ${won ? 'won' : 'lost'}"><p class="kicker">Setor 01, Doca Orbital</p><h2>${won ? 'Setor defendido' : 'Núcleo perdido'}</h2>
-      <div class="nums"><div><b data-n="${world.wave}">0</b><small>${won ? 'waves vencidas' : 'última wave'}</small></div><div><b data-n="${world.kills}">0</b><small>abates</small></div><div><b data-n="${world.coreHp}">0</b><small>de núcleo restante</small></div><div class="gold"><b data-n="${stars}">0</b><small>estrelas ganhas</small></div></div>
-      ${mvp && mvp.damageDealt > 0 ? `<div class="mvp t-${mvp.type}"><span class="pic"></span><div><small>Torre que mais causou dano</small><b>${DATA.TOWERS[mvp.type].name}</b><span>${fmt(mvp.damageDealt)} de dano (${Math.round(100 * mvp.damageDealt / total)}% do total), ${mvp.kills} abates</span></div></div>` : ''}
-      ${record && !won && world.wave > 2 ? `<p class="rec">Novo recorde: wave ${world.wave}</p>` : ''}
-      <div class="go2"><button class="main a">${won ? 'Jogar de novo' : 'Tentar de novo'}</button><button class="h">Voltar ao início</button></div></div>`, 'dim end');
-    if ($('.pic', s)) $('.pic', s).append(portrait(mvp.type, mvp.tier, 180));
-    $('.a', s).onclick = onAgain; $('.h', s).onclick = onHome;
-    s.querySelectorAll('[data-n]').forEach((b, i) => { const o = { n: 0 }; gsap.to(o, { n: +b.dataset.n, duration: 1, delay: 0.4 + i * 0.15, ease: 'power2.out', onUpdate: () => { b.textContent = fmt(o.n); } }); });
-    gsap.from('.result > *', { y: 30, opacity: 0, duration: 0.6, stagger: 0.08, ease: 'expo.out' });
   }
 }

@@ -2,16 +2,17 @@ import { Assets, Rectangle, Texture } from 'pixi.js';
 
 export const SIN = Math.sin(55 * Math.PI / 180);
 export const TOWER_DIRS = 24, FOE_DIRS = 16, TOWER_CELL = 192, TOWER_SCALE = 1 / 1.5;
-export const FOE_CELL = { drone: 128, shield: 128, tank: 176, ghost: 176, boss: 352 };
+export const FOE_CELL = { drone: 128, shield: 128, tank: 176, ghost: 176, boss: 352, splitter: 176, colossus: 432 };
 const BASE = import.meta.env.BASE_URL + 'art/';
 const TYPES = ['rail', 'ice', 'sniper', 'nova'], FOES = Object.keys(FOE_CELL);
 
 const cut = (tex, x, y, w, h) => new Texture({ source: tex.source, frame: new Rectangle(x, y, w, h) });
 
-export const T = { towers: {}, bases: {}, foes: {}, crystal: [], fx: {} };
+export const T = { towers: {}, bases: {}, foes: {}, crystal: [], wing: [], fx: {}, sector: null };
+export const miniature = id => `${BASE}mini-${id}.webp`;
 
 export async function loadAssets(onProgress) {
-  const names = [...TYPES.map(t => `tower-${t}`), 'bases', ...FOES.map(f => `foe-${f}`), 'core-ring', 'core-crystal', 'missile', 'gate', 'space', 'planet', 'setor-1'];
+  const names = [...TYPES.map(t => `tower-${t}`), 'bases', ...FOES.map(f => `foe-${f}`), 'core-ring', 'core-crystal', 'missile', 'wing', 'gate', 'space', 'planet', 'setor-1'];
   names.forEach(n => Assets.add({ alias: n, src: `${BASE}${n}.webp` }));
   Assets.setPreferences({ preferWorkers: false });
   const a = await Assets.load(names, onProgress);
@@ -25,9 +26,22 @@ export async function loadAssets(onProgress) {
     const s = FOE_CELL[f];
     T.foes[f] = Array.from({ length: FOE_DIRS }, (_, i) => cut(a[`foe-${f}`], (i % 8) * s, Math.floor(i / 8) * s, s, s));
   }
+  T.wing = Array.from({ length: FOE_DIRS }, (_, i) => cut(a.wing, (i % 8) * 128, Math.floor(i / 8) * 128, 128, 128));
   T.crystal = Array.from({ length: 16 }, (_, i) => cut(a['core-crystal'], (i % 8) * 176, Math.floor(i / 8) * 176, 176, 176));
   Object.assign(T, { coreRing: a['core-ring'], missile: a.missile, gate: a.gate, space: a.space, planet: a.planet, sector: a['setor-1'] });
   T.fx = buildFx();
+}
+
+// O cenário de cada setor só entra na memória quando vai ser usado. O do Setor 1
+// fica, porque é o fundo da tela inicial.
+let loaded = 1;
+export async function loadSector(id) {
+  if (id === loaded) return;
+  const name = `setor-${id}`, old = loaded;
+  if (id !== 1) Assets.add({ alias: name, src: `${BASE}${name}.webp` });
+  T.sector = await Assets.load(name);
+  loaded = id;
+  return () => { if (old !== 1 && old !== loaded) Assets.unload(`setor-${old}`); };
 }
 
 // Texturas de efeito num único atlas, para as partículas saírem numa chamada só.
@@ -81,17 +95,22 @@ export function headingFrame(angle, dirs) {
 }
 export const turn = (from, to, k) => from + (((to - from + Math.PI * 3) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI) * k;
 
+export function crystalFrame(g, i, x, y, size) {
+  const f = T.crystal[i % 16].frame;
+  g.drawImage(T.crystal[0].source.resource, f.x, f.y, f.width, f.height, x - size / 2, y - size / 2, size, size);
+}
+
 // Retrato recortado da folha, para a interface em HTML.
-export function portrait(type, tier = 0, size = 96) {
+export function portrait(type, tier = 0, size = 96, zoom = 1) {
   const c = document.createElement('canvas');
   c.width = c.height = size;
   const g = c.getContext('2d');
-  const draw = (t, s, oy) => { const f = t.frame; g.drawImage(t.source.resource, f.x, f.y, f.width, f.height, size / 2 - s / 2, size / 2 - s / 2 + oy, s, s); };
+  const draw = (t, s, oy) => { const f = t.frame; s *= zoom; oy *= zoom; g.drawImage(t.source.resource, f.x, f.y, f.width, f.height, size / 2 - s / 2, size / 2 - s / 2 + oy, s, s); };
   if (T.bases[type]) {
     draw(T.bases[type], size * 0.98, size * 0.12);
     draw(T.towers[type][tier][22], size * 1.75, -size * 0.07);
   } else {
-    draw(T.foes[type][15], size * { drone: 1.55, shield: 1.45, tank: 1.3, ghost: 1.35, boss: 1.25 }[type], 0);
+    draw(T.foes[type][15], size * { drone: 1.55, shield: 1.45, tank: 1.3, ghost: 1.35, boss: 1.25, splitter: 1.3, colossus: 1.22 }[type], 0);
   }
   return c;
 }
