@@ -27,7 +27,20 @@ export const MAPS = (function() {
     return comp.map(c => ({ ...c, mods: [...(c.mods || []), ...modList] }));
   }
 
+  // O Divisor estreia no Setor 3 e segue aparecendo nos seguintes.
+  const SPLITTERS = { 4: 2, 6: 2, 7: 3, 8: 3, 9: 4, 10: 2 };
+
   function defaultWaveGenerator(mapId, waveNumber, rng = Math.random) {
+    const wave = fixedWave(waveNumber, rng), count = mapId >= 3 ? SPLITTERS[waveNumber] || 0 : 0;
+    if (!count) return wave;
+    // Entram no meio da fila, não depois do boss.
+    const middle = wave.enemies[Math.floor(wave.enemies.length / 2)].delay;
+    for (let i = 0; i < count; i++) wave.enemies.push({ type: 'splitter', delay: middle + 0.5 + i * 1.5, modifiers: [] });
+    wave.enemies.sort((a, b) => a.delay - b.delay);
+    return wave;
+  }
+
+  function fixedWave(waveNumber, rng) {
 
     if (waveNumber === 1) {
       return makeBaseWave(1, [{ type: 'drone', count: 5, gap: 1.4 }]);
@@ -101,9 +114,10 @@ export const MAPS = (function() {
     for (let i = 0; i < totalEnemies; i++) {
       const r = rng();
       let type;
-      if (r < 0.4) type = 'drone';
-      else if (r < 0.65) type = 'shield';
-      else if (r < 0.85) type = 'ghost';
+      if (r < 0.36) type = 'drone';
+      else if (r < 0.58) type = 'shield';
+      else if (r < 0.74) type = 'ghost';
+      else if (r < 0.86) type = 'splitter';
       else type = 'tank';
 
       const modifiers = [];
@@ -139,7 +153,7 @@ export const MAPS = (function() {
     1: {
       id: 1,
       name: 'Setor 01',
-      tagline: 'Caminho linear',
+      tagline: 'Pista reta', place: 'Doca Orbital',
       coreHp: 20,
       totalWaves: 10,
       path: [
@@ -160,9 +174,10 @@ export const MAPS = (function() {
     2: {
       id: 2,
       name: 'Setor 02',
-      tagline: 'Curva em L',
+      tagline: 'Uma curva dupla', place: 'Pátio de Carga',
       coreHp: 20,
       totalWaves: 10,
+      hpMult: 1, hpEnd: 2,
       path: [
         { x: 0, y: 250 },
         { x: 700, y: 250 },
@@ -178,7 +193,7 @@ export const MAPS = (function() {
         { x: 635, y: 375 }, { x: 765, y: 375 },
 
         // Seg. 3 horizontal (path y=500) — 60 px de afastamento
-        { x: 870,  y: 440 }, { x: 1130, y: 440 }, // acima
+        { x: 870,  y: 440 }, { x: 1085, y: 440 }, // acima
         { x: 1010, y: 565 }                        // abaixo, intercalado
       ]
     },
@@ -186,9 +201,10 @@ export const MAPS = (function() {
     3: {
       id: 3,
       name: 'Setor 03',
-      tagline: 'Forma de S',
+      tagline: 'Vale no meio', place: 'Campo Solar',
       coreHp: 16,
       totalWaves: 10,
+      hpMult: 1, hpEnd: 2.1,
       path: [
         { x: 0, y: 200 },
         { x: 350, y: 200 },
@@ -231,7 +247,7 @@ export const MAPS = (function() {
         let type;
         if (waveNumber <= 3)      type = r < 0.7 ? 'drone' : 'shield';
         else if (waveNumber <= 7) type = r < 0.3 ? 'drone' : r < 0.6 ? 'shield' : r < 0.85 ? 'ghost' : 'tank';
-        else                      type = r < 0.2 ? 'drone' : r < 0.45 ? 'shield' : r < 0.65 ? 'ghost' : 'tank';
+        else                      type = r < 0.2 ? 'drone' : r < 0.4 ? 'shield' : r < 0.58 ? 'ghost' : r < 0.74 ? 'splitter' : 'tank';
         const mods = [];
         const mr = rng();
         if (mr < 0.10 + difficulty * 0.03) mods.push('shield_blue');
@@ -254,13 +270,19 @@ export const MAPS = (function() {
           bd += 1.8;
         }
       }
-      return { number: waveNumber, enemies: [...base.enemies, ...added] };
+      const enemies = [...base.enemies, ...added];
+      // O Setor 10 fecha o capítulo com o Colosso no lugar do último boss.
+      if (tier === 10 && waveNumber % 20 === 0) {
+        const last = Math.max(...enemies.filter(e => e.type !== 'boss').map(e => e.delay));
+        return { number: waveNumber, enemies: [...enemies.filter(e => e.type !== 'boss'), { type: 'colossus', delay: last * 0.6, modifiers: [] }].sort((a, b) => a.delay - b.delay) };
+      }
+      return { number: waveNumber, enemies };
     };
   }
 
   MAP_DEFS[4] = {
-    id: 4, name: 'Setor 04', tagline: 'Duplo Z',
-    coreHp: 18, totalWaves: 12, hpMult: 1.08,
+    id: 4, name: 'Setor 04', tagline: 'Sobe e desce', place: 'Estaleiro',
+    coreHp: 18, totalWaves: 12, hpMult: 1.1, hpEnd: 3.8,
     path: [
       { x: 0,    y: 300 }, { x: 300,  y: 300 }, { x: 300,  y: 500 },
       { x: 650,  y: 500 }, { x: 650,  y: 180 }, { x: 950,  y: 180 },
@@ -280,19 +302,19 @@ export const MAPS = (function() {
       { x: 585, y: 340 }, { x: 715, y: 120 },  // esq centro + dir no canto V2/H3
 
       // H3 (path y=180, x=650→950)
-      { x: 850, y: 240 },                       // abaixo, cobre centro-dir de H3
+      { x: 800, y: 240 },                       // abaixo, cobre centro-dir de H3
 
       // V3 (path x=950, y=180→420) — ambos os flancos
-      { x: 885, y: 300 }, { x: 1015, y: 300 },
+      { x: 885, y: 330 }, { x: 1015, y: 300 },
 
       // H4 final (path y=420, x=950→1180)
-      { x: 1080, y: 360 }, { x: 1150, y: 480 } // acima e abaixo, defesa do CORE
+      { x: 1080, y: 360 }, { x: 1085, y: 480 } // acima e abaixo, defesa do CORE
     ]
   };
 
   MAP_DEFS[5] = {
-    id: 5, name: 'Setor 05', tagline: 'Cascata',
-    coreHp: 16, totalWaves: 13, hpMult: 1.15,
+    id: 5, name: 'Setor 05', tagline: 'Três degraus', place: 'Refinaria',
+    coreHp: 16, totalWaves: 13, hpMult: 1.15, hpEnd: 5.2,
     path: [
       { x: 0,    y: 160 }, { x: 220,  y: 160 }, { x: 220,  y: 400 },
       { x: 500,  y: 400 }, { x: 500,  y: 160 }, { x: 780,  y: 160 },
@@ -327,8 +349,8 @@ export const MAPS = (function() {
   };
 
   MAP_DEFS[6] = {
-    id: 6, name: 'Setor 06', tagline: 'Labirinto',
-    coreHp: 15, totalWaves: 14, hpMult: 1.20, speedMult: 1.05,
+    id: 6, name: 'Setor 06', tagline: 'Labirinto', place: 'Viveiro',
+    coreHp: 15, totalWaves: 14, hpMult: 1.2, hpEnd: 5.6, speedMult: 1.05,
     path: [
       { x: 0,    y: 360 }, { x: 180,  y: 360 }, { x: 180,  y: 140 },
       { x: 460,  y: 140 }, { x: 460,  y: 530 }, { x: 740,  y: 530 },
@@ -337,8 +359,8 @@ export const MAPS = (function() {
     slots: [
       { x: 90, y: 300 }, { x: 90, y: 430 },
       { x: 260, y: 80 }, { x: 390, y: 80 },
-      { x: 520, y: 320 }, { x: 520, y: 460 },
-      { x: 600, y: 460 },
+      { x: 525, y: 300 }, { x: 525, y: 420 },
+      { x: 610, y: 465 },
       { x: 670, y: 300 },
       { x: 800, y: 300 }, { x: 870, y: 180 },
       { x: 1070, y: 380 }, { x: 1080, y: 540 }
@@ -346,8 +368,8 @@ export const MAPS = (function() {
   };
 
   MAP_DEFS[7] = {
-    id: 7, name: 'Setor 07', tagline: 'Retrocesso',
-    coreHp: 12, totalWaves: 15, hpMult: 1.28, speedMult: 1.08, coinMult: 0.92,
+    id: 7, name: 'Setor 07', tagline: 'Vai e volta', place: 'Linha de Montagem',
+    coreHp: 12, totalWaves: 15, hpMult: 1.25, hpEnd: 6.8, speedMult: 1.08, coinMult: 0.92,
     path: [
       { x: 0,    y: 200 }, { x: 520,  y: 200 }, { x: 520,  y: 380 },
       { x: 140,  y: 380 }, { x: 140,  y: 540 }, { x: 680,  y: 540 },
@@ -357,15 +379,15 @@ export const MAPS = (function() {
       { x: 200, y: 140 }, { x: 400, y: 140 },
       { x: 300, y: 260 },
       { x: 80,  y: 460 }, { x: 200, y: 480 }, { x: 300, y: 460 },
-      { x: 500, y: 480 }, { x: 580, y: 480 },
+      { x: 470, y: 480 }, { x: 595, y: 470 },
       { x: 820, y: 240 }, { x: 870, y: 360 },
-      { x: 1080, y: 90 }, { x: 1080, y: 210 }, { x: 1150, y: 210 }
+      { x: 1080, y: 90 }, { x: 1085, y: 210 }, { x: 915, y: 235 }
     ]
   };
 
   MAP_DEFS[8] = {
-    id: 8, name: 'Setor 08', tagline: 'Espiral',
-    coreHp: 10, totalWaves: 16, hpMult: 1.38, speedMult: 1.12, coinMult: 0.85,
+    id: 8, name: 'Setor 08', tagline: 'Espiral que se cruza', place: 'Casa de Máquinas',
+    coreHp: 10, totalWaves: 16, hpMult: 1.3, hpEnd: 8.6, speedMult: 1.12, coinMult: 0.85,
     path: [
       { x: 0,    y: 300 }, { x: 160,  y: 300 }, { x: 160,  y: 140 },
       { x: 700,  y: 140 }, { x: 700,  y: 560 }, { x: 260,  y: 560 },
@@ -381,13 +403,13 @@ export const MAPS = (function() {
       { x: 770, y: 340 }, { x: 800, y: 490 },
       { x: 560, y: 490 },
       { x: 990, y: 130 }, { x: 990, y: 270 },
-      { x: 1170, y: 350 }, { x: 1140, y: 560 }
+      { x: 1170, y: 350 }, { x: 1035, y: 430 }
     ]
   };
 
   MAP_DEFS[9] = {
-    id: 9, name: 'Setor 09', tagline: 'Serpente',
-    coreHp: 8, totalWaves: 18, hpMult: 1.50, speedMult: 1.16, coinMult: 0.78,
+    id: 9, name: 'Setor 09', tagline: 'Serpente', place: 'Arsenal',
+    coreHp: 8, totalWaves: 18, hpMult: 1.35, hpEnd: 8.2, speedMult: 1.16, coinMult: 0.78,
     path: [
       { x: 0,   y: 200 }, { x: 140, y: 200 }, { x: 140, y: 520 },
       { x: 420, y: 520 }, { x: 420, y: 300 }, { x: 260, y: 300 },
@@ -399,17 +421,17 @@ export const MAPS = (function() {
       { x: 70, y: 140 }, { x: 70, y: 320 },
       { x: 200, y: 240 }, { x: 200, y: 440 },
       { x: 340, y: 230 }, { x: 340, y: 360 }, { x: 340, y: 460 },
-      { x: 520, y: 100 }, { x: 820, y: 100 },
+      { x: 520, y: 100 }, { x: 765, y: 240 },
       { x: 630, y: 360 },
       { x: 770, y: 400 },
-      { x: 930, y: 390 }, { x: 980, y: 240 },
-      { x: 1000, y: 420 }, { x: 1150, y: 420 }
+      { x: 925, y: 365 }, { x: 980, y: 240 },
+      { x: 1015, y: 430 }, { x: 1150, y: 420 }
     ]
   };
 
   MAP_DEFS[10] = {
-    id: 10, name: 'Setor 10', tagline: 'Caos Total',
-    coreHp: 8, totalWaves: 20, hpMult: 1.65, speedMult: 1.20, coinMult: 0.72,
+    id: 10, name: 'Setor 10', tagline: 'Laço triplo', place: 'Ponte de Comando',
+    coreHp: 8, totalWaves: 20, hpMult: 1.4, hpEnd: 7.6, speedMult: 1.20, coinMult: 0.72,
     path: [
       { x: 0,    y: 340 }, { x: 120,  y: 340 }, { x: 120,  y: 160 },
       { x: 340,  y: 160 }, { x: 340,  y: 520 }, { x: 560,  y: 520 },
@@ -421,11 +443,11 @@ export const MAPS = (function() {
       { x: 60, y: 280 }, { x: 60, y: 400 },
       { x: 180, y: 100 }, { x: 290, y: 100 },
       { x: 200, y: 220 },
-      { x: 280, y: 360 }, { x: 300, y: 490 },
+      { x: 280, y: 360 }, { x: 275, y: 495 },
       { x: 450, y: 580 }, { x: 450, y: 360 },
       { x: 490, y: 220 }, { x: 610, y: 220 },
-      { x: 780, y: 360 }, { x: 810, y: 100 }, { x: 810, y: 230 },
-      { x: 1010, y: 380 }, { x: 1010, y: 580 }, { x: 1160, y: 390 }
+      { x: 745, y: 350 }, { x: 810, y: 100 }, { x: 810, y: 230 },
+      { x: 1010, y: 380 }, { x: 1010, y: 565 }, { x: 1160, y: 390 }
     ]
   };
 

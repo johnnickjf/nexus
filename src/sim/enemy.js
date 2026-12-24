@@ -17,10 +17,12 @@ export class Enemy {
       if (def.isBoss) mul = 1 + (mul - 1) * 0.45;
       hp = Math.floor(hp * mul);
     }
-    // Dificuldade por mapa: boss recebe metade do bônus.
-    if (mapData.hpMult && mapData.hpMult !== 1) {
-      hp = Math.floor(hp * (def.isBoss ? 1 + (mapData.hpMult - 1) * 0.5 : mapData.hpMult));
-    }
+    // Dificuldade por mapa: sobe do começo (hpMult) ao fim do setor (hpEnd).
+    // Depois da última wave, no infinito, a subida continua na metade do ritmo.
+    const from = mapData.hpMult || 1, to = mapData.hpEnd || from, u = (wave - 1) / (mapData.totalWaves - 1);
+    const k = from + (to - from) * Math.max(0, Math.min(1, u) + Math.max(0, u - 1) * 0.5);
+    // Boss recebe só parte do bônus: a vida dele já cresce muito por wave.
+    hp = Math.floor(hp * (def.isBoss ? 1 + (k - 1) * 0.6 : k));
     this.maxHp = this.hp = hp;
     this.baseSpeed = def.speed * (mapData.speedMult || 1);
     this.size = def.size;
@@ -31,7 +33,9 @@ export class Enemy {
     this.coinReward = Math.floor(def.coinReward * (mapData.coinMult || 1));
     this.name = def.name;
     // Inimigos pesados resistem ao slow.
-    this.slowResist = def.isBoss ? 0.4 : (type === 'tank' ? 0.5 : 1);
+    this.slowResist = def.slowResist ?? 1;
+    this.split = def.split || null;
+    this.regen = def.regen || 0;
 
     this.mapData = mapData;
     this.pathProgress = 0;
@@ -74,6 +78,11 @@ export class Enemy {
     }
   }
 
+  placeAt(progress) {
+    this.pathProgress = Math.max(0, Math.min(0.999, progress));
+    Object.assign(this, MATH_UTILS.positionOnPath(this.mapData.path, this.mapData.pathLength, this.pathProgress));
+  }
+
   get invulnerable() { return !!this.blink && this.blink.phase === 'immune'; }
 
   get currentSpeed() {
@@ -101,6 +110,7 @@ export class Enemy {
     const speed = this.currentSpeed;
     this.hp -= this.status.tick(dt);
     if (this.hp <= 0) { this.lastHitBy = this.lastHitBy || 'nova'; this.dead = true; return; }
+    if (this.regen && !this.burn) this.hp = Math.min(this.maxHp, this.hp + this.regen * this.maxHp * dt);
 
     if (this.hitFlash > 0) this.hitFlash -= dt;
     this.pulseTime += dt;

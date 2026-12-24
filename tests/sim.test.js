@@ -5,7 +5,7 @@ import { Tower } from '../src/sim/tower.js';
 import { MAPS } from '../src/sim/maps.js';
 import { DATA } from '../src/sim/data.js';
 import { bestPanelSpot, covers } from '../src/sim/layout.js';
-import { play } from './bot.js';
+import { play, treeFor, starsBefore, abilitiesAt } from './bot.js';
 
 const IDS = MAPS.allMapIds();
 
@@ -127,11 +127,90 @@ describe('partida', () => {
     const w = new World({ mapId: 1, seed: 1 });
     w.waveState = 'parado';
     const e = w.spawn('tank', ['shield_blue']);
-    expect(w.castMissile(80, 360)).toBe(true);
-    expect(w.castMissile(80, 360)).toBe(false);
+    expect(w.cast('missile', { x: 80, y: 360 })).toBe(true);
+    expect(w.cast('missile', { x: 80, y: 360 })).toBe(false);
     for (let i = 0; i < 80; i++) w.step(1 / 60);
     expect(e.shield).toBe(null);
     expect(w.abilityLeft('missile')).toBeGreaterThan(25);
+  });
+  it('a armadilha encaixa na pista e segura até inimigo elétrico', () => {
+    const w = new World({ mapId: 1, seed: 1 });
+    w.waveState = 'parado';
+    const e = w.spawn('drone', ['lightning']), antes = e.currentSpeed;
+    expect(w.cast('trap', { x: 40, y: 300 })).toBe(true);
+    expect(w.zones[0]).toMatchObject({ x: 40, y: 360 });
+    w.step(1 / 60);
+    expect(e.currentSpeed).toBeCloseTo(antes * 0.3);
+    for (let i = 0; i < 60 * 9; i++) w.step(1 / 60);
+    expect(w.zones).toHaveLength(0);
+  });
+  it('o drone de combate mata sozinho e vai embora', () => {
+    const w = new World({ mapId: 1, seed: 1 });
+    w.waveState = 'parado';
+    w.spawn('drone').placeAt(0.5);
+    w.cast('drone');
+    for (let i = 0; i < 60 * 19; i++) w.step(1 / 60);
+    expect(w.kills).toBe(1);
+    expect(w.drones).toHaveLength(0);
+  });
+  it('a sobrecarga dobra a cadência só da torre escolhida', () => {
+    const tiros = over => {
+      const w = new World({ mapId: 1, seed: 1 });
+      w.waveState = 'parado';
+      const t = w.build('rail', 0), e = w.spawn('tank');
+      e.hp = e.maxHp = 1e9; e.baseSpeed = 0; e.placeAt(0.08);
+      if (over) expect(w.cast('overload', t)).toBe(true);
+      let n = 0;
+      for (let i = 0; i < 60 * 9; i++) { w.step(1 / 60); n += w.drain().filter(ev => ev.type === 'shot').length; }
+      return n;
+    };
+    expect(tiros(true) / tiros(false)).toBeGreaterThan(1.8);
+    expect(new World({ mapId: 1 }).cast('overload', null)).toBe(false);
+  });
+  it('o pulso para os comuns e só atrasa o boss', () => {
+    const w = new World({ mapId: 1, seed: 1 });
+    w.waveState = 'parado';
+    const d = w.spawn('drone'), b = w.spawn('boss');
+    w.cast('pulse');
+    expect(d.currentSpeed).toBe(0);
+    expect(b.currentSpeed).toBeCloseTo(b.baseSpeed * 0.8);
+  });
+  it('habilidade ainda não liberada não dispara', () => {
+    const w = new World({ mapId: 1, seed: 1, abilities: ['missile'] });
+    expect(w.cast('pulse')).toBe(false);
+  });
+  it('o Divisor solta três drones no lugar em que morreu', () => {
+    const w = new World({ mapId: 3, seed: 1 });
+    w.waveState = 'parado';
+    const e = w.spawn('splitter');
+    e.placeAt(0.5);
+    w.applyHit(e, { sourceTowerType: 'rail', damage: 1e6, critMul: 1 });
+    w.step(1 / 60);
+    expect(w.enemies.map(x => x.type)).toEqual(['drone', 'drone', 'drone']);
+    expect(w.enemies.every(x => Math.abs(x.pathProgress - 0.5) < 0.03)).toBe(true);
+  });
+  it('o Colosso recupera vida, menos em chamas', () => {
+    const w = new World({ mapId: 10, seed: 1 });
+    w.waveState = 'parado';
+    const e = w.spawn('colossus');
+    e.hp = 100;
+    for (let i = 0; i < 60; i++) w.step(1 / 60);
+    expect(e.hp).toBeGreaterThan(100);
+    const vida = e.hp;
+    e.status.apply('burn', { dps: 1 }, 5);
+    for (let i = 0; i < 60; i++) w.step(1 / 60);
+    expect(e.hp).toBeLessThan(vida);
+  });
+  it('o Setor 10 termina no Colosso', () => {
+    const w = new World({ mapId: 10, seed: 1 });
+    const types = MAPS.get(10).waveGenerator(20, w.rng).enemies.map(e => e.type);
+    expect(types.filter(t => t === 'colossus')).toHaveLength(1);
+    expect(types).not.toContain('boss');
+  });
+  it('repetir um setor vencido rende poucas estrelas', () => {
+    const novo = play({ mapId: 1, seed: 3 }), de_novo = play({ mapId: 1, seed: 3, cleared: 10, completed: true });
+    expect(novo.starsEarned).toBe(110);
+    expect(de_novo.starsEarned).toBe(10);
   });
   it('vitória dá as estrelas do setor uma única vez', () => {
     const w = play({ mapId: 1, seed: 3 });
@@ -155,6 +234,15 @@ describe('painel da torre', () => {
 });
 
 describe('mapas', () => {
+  it('os pontos de torre não se encostam nem invadem o núcleo', () => {
+    for (const id of IDS) {
+      const { path, slots } = MAPS.get(id), core = path.at(-1);
+      slots.forEach((s, i) => {
+        expect(((s.x - core.x) / 104) ** 2 + ((s.y - core.y) / 88) ** 2).toBeGreaterThan(1);
+        slots.slice(i + 1).forEach(o => expect(Math.hypot(o.x - s.x, o.y - s.y)).toBeGreaterThan(85));
+      });
+    }
+  });
   it('nenhum ponto de torre fica em cima da pista', () => {
     for (const id of IDS) {
       const { path, slots } = MAPS.get(id);
@@ -168,7 +256,13 @@ describe('mapas', () => {
     }
   });
   it('Setor 1 pode ser vencido sem nada da árvore', () => {
-    const wins = Array.from({ length: 20 }, (_, i) => play({ mapId: 1, seed: i + 1 }).result === 'victory').filter(Boolean).length;
+    const wins = Array.from({ length: 20 }, (_, i) => play({ mapId: 1, seed: i + 1, abilities: ['missile'] }).result === 'victory').filter(Boolean).length;
     expect(wins).toBeGreaterThan(14);
   });
+  it('Setor 10 não depende de um único ponto da árvore', () => {
+    const tree = treeFor(starsBefore(10));
+    tree.sniper.A[9] = false; // "Alcança o mapa inteiro"
+    const wins = [1, 2, 3, 4].filter(seed => play({ mapId: 10, seed, tree, abilities: abilitiesAt(10) }).result === 'victory').length;
+    expect(wins).toBeGreaterThan(2);
+  }, 30000);
 });

@@ -39,6 +39,7 @@ export class Tower {
     this.abilities = { A: { level: 0 }, B: { level: 0 }, C: { level: 0 } };
     this.totalSpent = def.cost;
     this.lastShotTime = -99;
+    this.overloadUntil = 0;
     this.damageDealt = 0;
     this.kills = 0;
     this.selected = false;
@@ -65,7 +66,10 @@ export class Tower {
     return dps;
   }
 
-  canFire(time) { return time - this.lastShotTime >= this.cooldown; }
+  canFire(time) {
+    const rate = time < this.overloadUntil ? DATA.ABILITIES.overload.rate : 1;
+    return time - this.lastShotTime >= this.cooldown / rate;
+  }
 
   isPathLocked(path) {
     // Só um caminho chega ao nível 3.

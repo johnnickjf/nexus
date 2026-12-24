@@ -12,12 +12,17 @@ const UNDO_SECONDS = 5;
 // Uma partida inteira, sem desenho, som ou save. Quem mostra o jogo chama
 // advance(dt) e lê a lista de eventos em drain().
 export class World {
-  constructor({ mapId, mode = 'normal', tree = null, seed = (Math.random() * 2 ** 31) | 0, combos = [] }) {
+  // `cleared` é a maior wave que o jogador já limpou neste setor e `completed`
+  // diz se ele já venceu: os dois só mudam quantas estrelas a partida rende.
+  constructor({ mapId, mode = 'normal', tree = null, seed = (Math.random() * 2 ** 31) | 0, combos = [], abilities = Object.keys(DATA.ABILITIES), cleared = 0, completed = false }) {
     this.map = MAPS.get(mapId);
     this.mode = mode;
     this.tree = tree;
     this.combos = combos;
     this.seed = seed;
+    this.abilities = abilities;
+    this.cleared = cleared;
+    this.completed = completed;
     this.rng = makeRng(seed);
 
     this.time = 0;
@@ -26,6 +31,8 @@ export class World {
     this.towers = [];
     this.projectiles = [];
     this.strikes = [];
+    this.zones = [];
+    this.drones = [];
     this.events = [];
     this.occupied = {};
 
@@ -34,7 +41,7 @@ export class World {
     this.starsEarned = 0;
     this.kills = 0;
     this.repositionsLeft = DATA.ECONOMY.repositionsPerMap;
-    this.abilityReadyAt = { missile: 0 };
+    this.abilityReadyAt = Object.fromEntries(Object.keys(DATA.ABILITIES).map(id => [id, 0]));
     this.undo = null;
 
     this.wave = 0;
@@ -65,7 +72,7 @@ export class World {
     if (this.result) return;
     this.stepTowers();
     this.stepProjectiles(dt);
-    this.stepStrikes(dt);
+    this.stepAbilities(dt);
   }
 
   // ── Waves ────────────────────────────────────────────────────────────────
@@ -100,7 +107,7 @@ export class World {
       this.nextWave = this.map.waveGenerator(this.wave + 1, this.rng);
       this.waveTime = 0;
       this.waveState = 'spawning';
-      this.emit('waveStart', { wave: this.wave, boss: this.spawnQueue.some(e => e.type === 'boss') });
+      this.emit('waveStart', { wave: this.wave, boss: this.spawnQueue.some(e => DATA.ENEMIES[e.type].isBoss) });
       return;
     }
     if (this.waveState === 'spawning') {
@@ -113,14 +120,16 @@ export class World {
     }
     if (this.waveState === 'clearing' && !this.enemies.length) {
       const E = DATA.ECONOMY;
-      const stars = E.starsPerWave + (this.wave % 5 === 0 ? E.bossWaveStarBonus : 0);
+      const fresh = this.mode === 'normal' && this.wave > this.cleared;
+      const stars = this.mode === 'infinite' ? E.starsInfiniteWave : fresh ? E.starsPerWave + (this.wave % 5 === 0 ? E.bossWaveStarBonus : 0) : E.starsRepeatWave;
       this.starsEarned += stars;
       this.coins += E.waveCompleteBonus;
       this.emit('waveClear', { wave: this.wave, stars, coins: E.waveCompleteBonus });
       if (this.wave >= this.totalWaves) {
-        this.starsEarned += E.mapCompleteStarBonus;
+        const bonus = this.completed ? 0 : E.mapCompleteStarBonus;
+        this.starsEarned += bonus;
         this.result = 'victory';
-        this.emit('victory', { stars: E.mapCompleteStarBonus });
+        this.emit('victory', { stars: bonus, medals: this.medals });
         return;
       }
       this.waveState = 'betweenWaves';
@@ -128,8 +137,12 @@ export class World {
     }
   }
 
-  spawn(type, modifiers = []) {
+  // Medalhas: vencer, vencer com metade do núcleo, vencer sem perder nada.
+  get medals() { return this.coreHp >= this.coreMaxHp ? 3 : this.coreHp * 2 >= this.coreMaxHp ? 2 : 1; }
+
+  spawn(type, modifiers = [], setup = null) {
     const e = new Enemy(type, this.wave, modifiers, this.map, this.mode, this.rng);
+    if (setup) setup(e);
     this.enemies.push(e);
     this.emit('spawn', { enemy: e });
     return e;
@@ -164,6 +177,15 @@ export class World {
     this.kills++;
     if (e.lastTower) e.lastTower.kills++;
     this.emit('kill', { enemy: e, reward: e.coinReward, source: e.lastHitBy });
+    if (e.split) for (let i = 0; i < e.split.count; i++) {
+      this.spawn(e.split.type, [], c => {
+        c.hp = c.maxHp = Math.max(1, Math.floor(c.maxHp * e.split.hpMul));
+        c.coinReward = Math.ceil(c.coinReward / 2);
+        c.fromSplit = true;
+        const d = (i - (e.split.count - 1) / 2) * 20 / this.map.pathLength;
+        c.placeAt(e.pathProgress + d);
+      });
+    }
   }
 
   enemiesInRadius(x, y, r) {
@@ -350,31 +372,105 @@ export class World {
 
   // ── Habilidades do jogador ───────────────────────────────────────────────
   abilityLeft(id) { return Math.max(0, this.abilityReadyAt[id] - this.time); }
+  canCast(id) { return !this.result && this.abilities.includes(id) && this.abilityLeft(id) <= 0; }
 
-  castMissile(x, y) {
-    if (this.result || this.abilityLeft('missile') > 0) return false;
-    const a = DATA.ABILITIES.missile;
-    this.abilityReadyAt.missile = this.time + a.cooldown;
-    this.strikes.push({ x, y, at: this.time + a.delay });
-    this.emit('missileLaunch', { x, y, delay: a.delay, radius: a.radius });
+  // `where` é um ponto { x, y } ou uma torre, conforme a habilidade pede.
+  cast(id, where = null) {
+    if (!this.canCast(id)) return false;
+    const a = DATA.ABILITIES[id];
+    if (a.target === 'tower' && !this.towers.includes(where)) return false;
+    if ((a.target === 'point' || a.target === 'path') && !where) return false;
+    this.abilityReadyAt[id] = this.time + a.cooldown;
+    this[`cast_${id}`](a, where);
     return true;
   }
 
-  stepStrikes() {
-    if (!this.strikes.length) return;
-    const a = DATA.ABILITIES.missile;
-    for (const s of this.strikes) {
-      if (this.time < s.at) continue;
-      s.done = true;
-      this.emit('explosion', { x: s.x, y: s.y, radius: a.radius, source: 'missile', chain: 0 });
-      for (const e of this.enemiesInRadius(s.x, s.y, a.radius)) {
-        this.applyHit(e, {
-          sourceTowerType: 'missile', damage: a.damage(this.wave), critMul: 1,
-          shieldBreakBonus: a.shieldDamage - 1
-        });
+  cast_missile(a, { x, y }) {
+    this.strikes.push({ x, y, at: this.time + a.delay });
+    this.emit('missileLaunch', { x, y, delay: a.delay, radius: a.radius });
+  }
+
+  // A armadilha encaixa sozinha no ponto da pista mais próximo do clique.
+  cast_trap(a, where) {
+    const p = MATH_UTILS.nearestOnPath(this.map.path, where.x, where.y);
+    const z = { x: p.x, y: p.y, radius: a.radius, from: this.time, until: this.time + a.duration };
+    this.zones.push(z);
+    this.emit('trap', { zone: z });
+  }
+
+  cast_drone(a) {
+    const c = this.map.path.at(-1);
+    const d = { x: c.x, y: c.y, vx: 0, vy: 0, from: this.time, until: this.time + a.duration, next: this.time + 0.5, target: null };
+    this.drones.push(d);
+    this.emit('droneLaunch', { drone: d });
+  }
+
+  cast_overload(a, tower) {
+    tower.overloadUntil = this.time + a.duration;
+    this.emit('overload', { tower, duration: a.duration });
+  }
+
+  cast_pulse(a) {
+    const c = this.map.path.at(-1);
+    for (const e of this.enemies) {
+      if (e.dead || e.reachedEnd) continue;
+      e.status.apply('slow', { percent: a.slow * e.slowResist }, a.duration);
+      if (!e.isBoss) e.status.apply('stun', { power: 1 }, a.stun);
+    }
+    this.emit('pulse', { x: c.x, y: c.y });
+  }
+
+  stepAbilities(dt) {
+    if (this.strikes.length) {
+      const a = DATA.ABILITIES.missile;
+      for (const s of this.strikes) {
+        if (this.time < s.at) continue;
+        s.done = true;
+        this.emit('explosion', { x: s.x, y: s.y, radius: a.radius, source: 'missile', chain: 0 });
+        for (const e of this.enemiesInRadius(s.x, s.y, a.radius)) {
+          this.applyHit(e, {
+            sourceTowerType: 'missile', damage: a.damage(this.wave), critMul: 1,
+            shieldBreakBonus: a.shieldDamage - 1
+          });
+        }
+      }
+      this.strikes = this.strikes.filter(s => !s.done);
+    }
+    if (this.zones.length) {
+      const a = DATA.ABILITIES.trap;
+      this.zones = this.zones.filter(z => this.time < z.until);
+      for (const z of this.zones) for (const e of this.enemiesInRadius(z.x, z.y, z.radius)) {
+        e.status.apply('slow', { percent: a.slow * e.slowResist }, 0.4);
       }
     }
-    this.strikes = this.strikes.filter(s => !s.done);
+    if (this.drones.length) this.stepDrones(dt);
+  }
+
+  stepDrones(dt) {
+    const a = DATA.ABILITIES.drone, core = this.map.path.at(-1);
+    for (const d of this.drones) {
+      let best = null;
+      for (const e of this.enemies) {
+        if (!e.dead && !e.reachedEnd && !e.invulnerable && (!best || e.pathProgress > best.pathProgress)) best = e;
+      }
+      d.target = best;
+      // Circula o alvo em vez de parar em cima dele.
+      const t = this.time * 1.9, goal = best || core;
+      const gx = goal.x + Math.cos(t) * 62, gy = goal.y + Math.sin(t) * 46;
+      const dx = gx - d.x, dy = gy - d.y, l = Math.hypot(dx, dy) || 1, v = Math.min(a.speed, l * 4);
+      const k = 1 - Math.exp(-dt * 6);
+      d.vx += (dx / l * v - d.vx) * k; d.vy += (dy / l * v - d.vy) * k;
+      d.x += d.vx * dt; d.y += d.vy * dt;
+      if (best && this.time >= d.next && MATH_UTILS.dist(best.x, best.y, d.x, d.y) <= a.range) {
+        d.next = this.time + a.interval;
+        this.emit('droneShot', { drone: d, target: best });
+        this.applyHit(best, { sourceTowerType: 'drone', damage: a.damage(this.wave), critMul: 1, shieldBreakBonus: 0 });
+      }
+    }
+    const over = this.drones.filter(d => this.time >= d.until);
+    if (!over.length) return;
+    this.drones = this.drones.filter(d => this.time < d.until);
+    over.forEach(d => this.emit('droneEnd', { drone: d }));
   }
 
   // ── Ações do jogador. Devolvem true quando deram certo. ──────────────────

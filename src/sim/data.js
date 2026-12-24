@@ -150,7 +150,8 @@ export const DATA = (function() {
       hpPerWave: 20,
       coreDamage: 5,
       coinReward: 22,
-      isBoss: false
+      isBoss: false,
+      slowResist: 0.5
     },
     ghost: {
       name: 'Ghost',
@@ -174,7 +175,37 @@ export const DATA = (function() {
       hpPerWave: 80,
       coreDamage: 10,
       coinReward: 80,
-      isBoss: true
+      isBoss: true,
+      slowResist: 0.4
+    },
+    // Parte-se em drones ao morrer: pede dano em área.
+    splitter: {
+      name: 'Divisor',
+      shape: 'circle',
+      size: 12,
+      color: '#ffc23a',
+      baseHp: 55,
+      speed: 48,
+      hpPerWave: 11,
+      coreDamage: 3,
+      coinReward: 12,
+      isBoss: false,
+      split: { type: 'drone', count: 3, hpMul: 0.7 }
+    },
+    // Boss final do capítulo. Recupera vida o tempo todo, menos em chamas.
+    colossus: {
+      name: 'Colosso',
+      shape: 'hexagon',
+      size: 24,
+      color: COLORS.boss,
+      baseHp: 900,
+      speed: 25,
+      hpPerWave: 120,
+      coreDamage: 99,
+      coinReward: 200,
+      isBoss: true,
+      slowResist: 0.3,
+      regen: 0.012
     }
   };
 
@@ -193,9 +224,13 @@ export const DATA = (function() {
     startingCoins: 150,
     waveCompleteBonus: 40,
     sellRefundPercent: 0.7,
+    // Estrela cheia só na primeira vez de cada wave; repetir rende pouco.
     starsPerWave: 5,
     bossWaveStarBonus: 5,
+    starsRepeatWave: 1,
+    starsInfiniteWave: 3,
     mapCompleteStarBonus: 50,
+    medalStars: 15,
     waveBreakDuration: 12,
     firstWaveDelay: 15,
     repositionsPerMap: 3
@@ -203,7 +238,7 @@ export const DATA = (function() {
 
   // 10 nodes per path: root(0), row2(1-3), row3(4-5), row4(6-8), final(9)
   // Nós 0-3: 5 estrelas | Nós 4-8: 8 estrelas | Final (9): 40 estrelas = 100 total por tower
-  const TREE_NODE_COSTS = [5, 5, 5, 5, 8, 8, 8, 8, 8, 40];
+  const TREE_NODE_COSTS = [5, 5, 5, 5, 10, 10, 10, 10, 10, 50];
 
   const TREE_LAYOUT = {
     nodes: [
@@ -237,39 +272,39 @@ export const DATA = (function() {
   };
 
   // TREE_EFFECTS — árvore global (estrelas). Display: label/desc/nodeText/finalText
-  // (lidos pela skillTreeScene). Lógica: apply(tower, n, fin) onde n = nº de nós
+  // (lidos pela tela da árvore). Lógica: apply(tower, n, fin) onde n = nº de nós
   // adquiridos no path e fin = se o nó final está adquirido.
   const TREE_EFFECTS = {
     rail: {
-      A: { label: 'Velocidade', desc: 'Cadência de tiro', nodeText: '-0.020s cd', finalText: 'cd ×0.6 (piso 0.20s)',
+      A: { label: 'Cadência', desc: 'Atira mais rápido', nodeText: 'Espera 0,02s a menos entre tiros', finalText: 'Atira com 40% menos espera',
            apply: (t, n, fin) => { t.cooldown = Math.max(0.20, t.cooldown - 0.020 * n); if (fin) t.cooldown = Math.max(0.20, t.cooldown * 0.6); } },
-      B: { label: 'Perfuração', desc: 'Inimigos atravessados', nodeText: '+0.15 alvo', finalText: '+4 alvos (combina com run)',
+      B: { label: 'Perfuração', desc: 'O tiro atravessa inimigos', nodeText: '+0,15 inimigo atravessado', finalText: 'Atravessa até 4 inimigos',
            apply: (t, n, fin) => { t.pierceBase += 0.15 * n; if (fin) t.pierceBase = 4; } },
-      C: { label: 'Crítico', desc: 'Chance de acerto crítico', nodeText: '+2% crit', finalText: '+10% crit (cap 30%)',
+      C: { label: 'Crítico', desc: 'Mais acertos críticos', nodeText: '+2% de chance de crítico', finalText: '+10% de chance de crítico',
            apply: (t, n, fin) => { t.critChance = Math.min(0.30, t.critChance + 0.02 * n); if (fin) t.critChance = Math.min(0.30, t.critChance + 0.10); } }
     },
     ice: {
-      A: { label: 'Slow', desc: 'Intensidade do slow', nodeText: '+4% slow', finalText: 'Slow 85%',
+      A: { label: 'Frio', desc: 'Deixa os inimigos mais lentos', nodeText: '+4% de lentidão', finalText: 'Lentidão de 85%',
            apply: (t, n, fin) => { if (!t.slowEffect) return; t.slowEffect.percent = Math.min(0.85, t.slowEffect.percent + 0.04 * n); if (fin) t.slowEffect.percent = 0.85; } },
-      B: { label: 'Fragilidade', desc: 'Dano em inimigos lentos', nodeText: '+3% frag', finalText: '35% frag (todas as torres)',
+      B: { label: 'Fragilidade', desc: 'Inimigo lento sofre mais dano', nodeText: '+3% de dano sofrido', finalText: '+35% de dano vindo de qualquer torre',
            apply: (t, n, fin) => { t.fragilityBonus = Math.min(0.35, 0.03 * n); if (fin) t.fragilityBonus = 0.35; } },
-      C: { label: 'Duração', desc: 'Duração do slow', nodeText: '+0.11s dur', finalText: '2.5s total (+1s)',
+      C: { label: 'Duração', desc: 'O frio dura mais', nodeText: '+0,11s de frio', finalText: 'O frio dura 2,5s',
            apply: (t, n, fin) => { if (!t.slowEffect) return; t.slowEffect.duration = Math.min(1.5, 0.5 + 0.11 * n); if (fin) t.slowEffect.duration = 2.5; } }
     },
     sniper: {
-      A: { label: 'Range', desc: 'Alcance do tiro', nodeText: '+8 range', finalText: 'Range ilimitado',
+      A: { label: 'Alcance', desc: 'Atira mais longe', nodeText: '+8 de alcance', finalText: 'Alcança o mapa inteiro',
            apply: (t, n, fin) => { t.range += 8 * n; if (fin) t.range = Infinity; } },
-      B: { label: 'Dano', desc: 'Dano por tiro', nodeText: '+3 dmg', finalText: 'Execução <20%',
+      B: { label: 'Dano', desc: 'Tiro mais forte', nodeText: '+3 de dano', finalText: 'Elimina quem está com menos de 20% da vida',
            apply: (t, n, fin) => { t.damage += 3 * n; if (fin) t.canExecute = true; } },
-      C: { label: 'Quebra-escudo', desc: 'Dano em escudo', nodeText: '+1.5 escudo', finalText: 'Ignora escudo',
+      C: { label: 'Quebra-escudo', desc: 'Derruba escudos mais rápido', nodeText: '+1,5 de dano em escudo', finalText: 'O tiro ignora escudos',
            apply: (t, n, fin) => { t.shieldBreakBonus += 1.5 * n; if (fin) t.ignoresShield = true; } }
     },
     nova: {
-      A: { label: 'Dano', desc: 'Dano da explosão', nodeText: '+4 dmg', finalText: '+15 dmg total',
+      A: { label: 'Dano', desc: 'Explosão mais forte', nodeText: '+4 de dano', finalText: '+15 de dano',
            apply: (t, n, fin) => { t.damage += 4 * n; if (fin) t.damage += 15; } },
-      B: { label: 'Queimadura', desc: 'Dano por segundo', nodeText: '+0.5 dps', finalText: 'Inferno ×1.3 (+1.5s burn)',
+      B: { label: 'Queimadura', desc: 'Queima mais forte', nodeText: '+0,5 de dano por segundo', finalText: 'Queima 30% mais forte e por 1,5s a mais',
            apply: (t, n, fin) => { if (!t.burnEffect) return; t.burnEffect.dps += 0.5 * n; if (fin) { t.burnEffect.dps *= 1.3; t.burnEffect.duration += 1.5; } } },
-      C: { label: 'Raio', desc: 'Raio de explosão', nodeText: '+3 raio', finalText: 'Raio ×1.2',
+      C: { label: 'Raio', desc: 'Explosão maior', nodeText: '+3 de raio', finalText: 'Raio 20% maior',
            apply: (t, n, fin) => { t.aoeRadius += 3 * n; if (fin) t.aoeRadius *= 1.2; } }
     }
   };
@@ -393,11 +428,33 @@ export const DATA = (function() {
 
   // Habilidades ativas do jogador. O dano cresce com a wave para o Míssil não
   // ficar inútil no fim do setor.
+  // `after` é o setor que, vencido, libera a habilidade.
   const ABILITIES = {
     missile: {
-      name: 'Míssil', key: 'Q', cooldown: 30, delay: 1.1, radius: 95,
+      name: 'Míssil', key: 'Q', after: 0, target: 'point', cooldown: 30, delay: 1.1, radius: 95,
       damage: wave => 45 + 14 * wave,
-      shieldDamage: 6
+      shieldDamage: 6,
+      tip: 'Explode numa área depois de 1 segundo. Quebra escudos.',
+      aim: 'Clique onde o Míssil deve cair. Ele leva 1 segundo para chegar.'
+    },
+    trap: {
+      name: 'Armadilha de Gelo', short: 'Armadilha', key: 'W', after: 2, target: 'path', cooldown: 26, radius: 78, duration: 8, slow: 0.7,
+      tip: 'Congela um trecho da pista por 8 segundos. Funciona até nos elétricos.',
+      aim: 'Clique no trecho da pista que vai congelar.'
+    },
+    drone: {
+      name: 'Drone de Combate', short: 'Drone', key: 'E', after: 4, target: 'none', cooldown: 45, duration: 18, range: 170, interval: 0.24, speed: 250,
+      damage: wave => 5 + 1.5 * wave,
+      tip: 'Persegue e atira em quem está mais perto do núcleo, por 18 segundos.'
+    },
+    overload: {
+      name: 'Sobrecarga', key: 'R', after: 6, target: 'tower', cooldown: 36, duration: 10, rate: 2,
+      tip: 'Uma torre atira duas vezes mais rápido por 10 segundos.',
+      aim: 'Clique na torre que vai receber a Sobrecarga.'
+    },
+    pulse: {
+      name: 'Pulso Defensivo', short: 'Pulso', key: 'T', after: 8, target: 'none', cooldown: 55, stun: 1.2, slow: 0.5, duration: 5,
+      tip: 'Para todos os inimigos por um instante e os deixa lentos por 5 segundos.'
     }
   };
 

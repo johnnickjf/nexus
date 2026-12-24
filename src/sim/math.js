@@ -47,6 +47,17 @@ export const MATH_UTILS = (function() {
     return { x: points[points.length-1].x, y: points[points.length-1].y };
   }
 
+  function nearestOnPath(points, x, y) {
+    let best = null;
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1], b = points[i], dx = b.x - a.x, dy = b.y - a.y;
+      const t = clamp(((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+      const p = { x: a.x + t * dx, y: a.y + t * dy, d: dist(x, y, a.x + t * dx, a.y + t * dy) };
+      if (!best || p.d < best.d) best = p;
+    }
+    return best;
+  }
+
   function pointInRect(px, py, rx, ry, rw, rh) {
     return px >= rx && px <= rx + rw && py >= ry && py <= ry + rh;
   }
@@ -71,7 +82,7 @@ export const MATH_UTILS = (function() {
 
   return {
     dist, distSq, lerp, clamp, angle,
-    pathLength, positionOnPath,
+    pathLength, positionOnPath, nearestOnPath,
     pointInRect, pointInCircle, lineCircleHit
   };
 })();

@@ -18,6 +18,22 @@ describe('save', () => {
     expect(st.settings).toMatchObject({ masterVolume: 0.2, showFps: true, shake: true });
     expect(s.data[LEGACY_KEY]).toBe(raw);
   });
+  it('setor já vencido vira uma medalha, e medalha nova paga estrelas uma vez só', () => {
+    const save = createSave(storage({ [LEGACY_KEY]: JSON.stringify(old) }));
+    save.load();
+    expect([save.medals(1), save.medals(4), save.best(3)]).toEqual([1, 0, 10]);
+    expect(save.markMapComplete(1, 3)).toBe(30);
+    expect(save.markMapComplete(1, 3)).toBe(0);
+    expect(save.get().stars).toBe(370);
+  });
+  it('as habilidades são liberadas conforme os setores vencidos', () => {
+    const save = createSave(storage());
+    expect(save.abilities()).toEqual(['missile']);
+    save.markMapComplete(1); save.markMapComplete(2);
+    expect(save.abilities()).toEqual(['missile', 'trap']);
+    expect(save.firstTime('drone')).toBe(true);
+    expect(save.firstTime('drone')).toBe(false);
+  });
   it('versão 1 e versão futura também mantêm estrelas', () => {
     for (const version of [1, 99]) {
       const st = createSave(storage({ [LEGACY_KEY]: JSON.stringify({ ...old, version }) })).load();
