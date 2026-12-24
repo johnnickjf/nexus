@@ -17,4 +17,8 @@ npm run build    # versão final em dist/
 - `tools/fotos.mjs`: abre o jogo num navegador escondido, para testar e fotografar telas.
 - `tools/audio/`: composição da trilha. Origem dos efeitos em `public/audio/CREDITOS.md`.
 
-O site publicado precisa da pasta `dist/`. Os arquivos da raiz sozinhos não rodam.
+## Publicação
+
+Tudo que entra na `main` vai para o ar sozinho: o GitHub testa, compila e publica (`.github/workflows/publicar.yml`). Se um teste falhar, o site antigo continua no ar.
+
+Em Settings > Pages, a opção Source precisa estar em **GitHub Actions** e o domínio em `nexus.landlabs.com.br`.
