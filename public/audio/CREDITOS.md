@@ -1,0 +1,2 @@
+- `sfx/`: Kenney (kenney.nl), pacotes Sci-fi Sounds e Interface Sounds, CC0 1.0. Arquivos obtidos pelo pacote npm `game-sound-effects` 0.2.5.
+- `music/`: composta por código em `tools/audio/music.mjs`.

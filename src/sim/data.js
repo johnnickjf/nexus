@@ -280,14 +280,14 @@ export const DATA = (function() {
   // gera o texto a partir dos MESMOS valores. Single source of truth: mudar o
   // número em `levels` atualiza efeito e descrição juntos.
   const pct = v => Math.round(v * 100);
-  const cdDesc = d => `Cooldown ×${d.mul.toFixed(2)} (−${pct(1 - d.mul)}%)`;
+  const cdDesc = d => `Recarga ${pct(1 - d.mul)}% mais rápida`;
 
   const RUN_UPGRADES = {
     rail: {
       A: {
         label: 'Rajada', icon: 'burst',
         levels: [{every: 8 }, {every: 6 }, {every: 4 }],
-        desc: d => `A cada ${d.every} tiros, dispara 3 projéteis em leque`,
+        desc: d => `3 projéteis em leque a cada ${d.every} tiros`,
         apply: (t, d) => { t.burstEvery = d.every; }
       },
       B: {
@@ -299,21 +299,21 @@ export const DATA = (function() {
       C: {
         label: 'Dano Crítico', icon: 'crit',
         levels: [{mul: 2.0 }, {mul: 3.0 }, {mul: 5.0 }],
-        desc: d => `Crítico causa ${pct(d.mul)}% do dano (×${d.mul})`,
+        desc: d => `Crítico causa ${d.mul}× o dano`,
         apply: (t, d) => { t.critMul = d.mul; }
       }
     },
     ice: {
       A: {
-        label: 'Slow forte', icon: 'slow',
+        label: 'Frio intenso', icon: 'slow',
         levels: [{add: 0.08 }, {add: 0.16 }, {add: 0.45 }],
-        desc: d => `+${pct(d.add)}% slow`,
+        desc: d => `+${pct(d.add)}% de lentidão`,
         apply: (t, d) => { t.slowEffect.percent = MATH_UTILS.clamp(t._baseSlowPercent + d.add, 0, 0.90); }
       },
       B: {
-        label: 'Raio', icon: 'aoe',
+        label: 'Área', icon: 'aoe',
         levels: [{add: 15 }, {add: 30 }, {add: 50 }],
-        desc: (d, t) => `Raio AoE ${(t ? t._baseAoeRadius : 10) + d.add} (+${d.add})`,
+        desc: d => `+${d.add} de raio na explosão de gelo`,
         apply: (t, d) => { t.aoeRadius = t._baseAoeRadius + d.add; }
       },
       C: {
@@ -333,7 +333,7 @@ export const DATA = (function() {
       B: {
         label: 'Headshot', icon: 'crit',
         levels: [{chance: 0.08 }, {chance: 0.15 }, {chance: 0.30 }],
-        desc: d => `${pct(d.chance)}% instakill`,
+        desc: d => `${pct(d.chance)}% de chance de morte instantânea`,
         apply: (t, d) => { t.headshotChance = d.chance; }
       },
       C: {
@@ -347,19 +347,19 @@ export const DATA = (function() {
     },
     nova: {
       A: {
-        label: 'Burn forte', icon: 'burn',
+        label: 'Queimadura', icon: 'burn',
         levels: [{add: 2 }, {add: 4 }, {add: 9 }],
-        desc: d => `+${d.add} dps de queimadura`,
+        desc: d => `+${d.add} de dano por segundo em chamas`,
         apply: (t, d) => { t.burnEffect.dps = t._baseBurnDps + d.add; }
       },
       B: {
-        label: 'Cooldown', icon: 'speed',
+        label: 'Recarga', icon: 'speed',
         levels: [{mul: 0.85 }, {mul: 0.72 }, {mul: 0.50 }],
         desc: cdDesc,
         apply: (t, d) => { t.cooldown = Math.max(0.9, t._baseCooldown * d.mul); }
       },
       C: {
-        label: 'Chain', icon: 'chain',
+        label: 'Cadeia', icon: 'chain',
         levels: [{chains: 1 }, {chains: 2 }, {chains: 3 }],
         desc: d => `+${d.chains} ${d.chains === 1 ? 'explosão' : 'explosões'} em cadeia`,
         apply: (t, d) => { t.chainCount = d.chains; }

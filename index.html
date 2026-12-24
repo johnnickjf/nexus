@@ -32,11 +32,6 @@
   <meta name="theme-color" content="#050510">
 
   <link rel="icon" type="image/png" href="src/image/logo_att.png">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/src/classic/style.css">
-
   <!-- Structured Data — VideoGame (Google Rich Results) -->
   <script type="application/ld+json">
   {
@@ -66,24 +61,14 @@
   }
   </script>
 </head>
-<body>
-  <div id="game-container">
-    <canvas id="game-canvas" width="1280" height="720" aria-label="NEXUS LAND. — Jogo de Tower Defense Sci-Fi" role="img"></canvas>
-    <div id="loading-fallback">
-      <h1>NEXUS LAND.</h1>
-      <p>Tower Defense Sci-Fi — grátis no navegador</p>
-      <p>Defenda o núcleo de energia contra ondas de inimigos alienígenas. Posicione e evolua 4 torres com caminhos de upgrade únicos, suba a árvore de habilidades persistente e enfrente inimigos com modificadores aleatórios em 10 setores.</p>
-      <p>Sem download. Sem instalação. Jogue agora.</p>
-    </div>
-  </div>
-
-  <noscript>
-    <div style="text-align:center;padding:40px;font-family:monospace;color:#c0c0e8;background:#050510">
-      <h1>NEXUS LAND. — Tower Defense Sci-Fi</h1>
-      <p>Este jogo requer JavaScript para funcionar. Ative o JavaScript no seu navegador e recarregue a página.</p>
-    </div>
-  </noscript>
-
-  <script type="module" src="/src/classic/main.js"></script>
+<body data-mode="load">
+  <main id="stage" aria-label="NEXUS LAND., tower defense sci-fi"></main>
+  <div id="ui"></div>
+  <div id="screen" class="screen"></div>
+  <div id="turn"><i></i><p>Gire o aparelho para jogar</p></div>
+  <span id="fps" hidden></span>
+  <div id="load"><b>NEXUS LAND.</b><div><i></i></div><p>Tower defense sci-fi grátis no navegador</p></div>
+  <noscript><p>Este jogo precisa de JavaScript ativado no navegador.</p></noscript>
+  <script type="module" src="/src/game/main.js"></script>
 </body>
 </html>

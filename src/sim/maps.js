@@ -150,7 +150,7 @@ export const MAPS = (function() {
       slots: [
         // acima do caminho (y=300 → 60px acima do path em y=360)
         { x: 100,  y: 300 }, { x: 330,  y: 300 }, { x: 600,  y: 300 },
-        { x: 870,  y: 300 }, { x: 1110, y: 300 },
+        { x: 870,  y: 300 }, { x: 1076, y: 298 },
         // abaixo do caminho (y=420 → 60px abaixo), interleaved com os de cima
         { x: 210,  y: 420 }, { x: 460,  y: 420 },
         { x: 740,  y: 420 }, { x: 1000, y: 420 }
