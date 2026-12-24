@@ -38,11 +38,11 @@ html, body {
 }
 
 #game-canvas {
-  width: 100%;
-  height: 100%;
-  max-width: 100vw;
-  max-height: 100vh;
-  aspect-ratio: 16 / 9;
+  /* Mantém sempre 16:9 e faz letterbox dentro da viewport (centralizado pelo
+     flex do container). Evita escala não-uniforme — sem isso o canvas estica em
+     telas que não são 16:9 (16:10, ultrawide e principalmente celular). */
+  width: min(100vw, 177.78vh);   /* 16/9 da altura */
+  height: min(100vh, 56.25vw);   /*  9/16 da largura */
   background: #050510;
   cursor: crosshair;
   position: relative;

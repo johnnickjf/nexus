@@ -118,6 +118,13 @@ window.GameScene = class GameScene {
         AUDIO.sfx.defeat();
         this.gameOverRequested = true;
       }
+    }, (enemy) => {
+      // onKill — inimigos mortos por burn (DoT), que não passam pelo projectileSystem
+      this.coins += enemy.coinReward;
+      this.kills++;
+      AUDIO.sfx.enemyDeath();
+      this.floatingTexts.push(new FloatingText(
+        `+${enemy.coinReward} ◈`, enemy.x, enemy.y - 6, DATA.COLORS.gold));
     });
 
     this.towerSystem.tick(effDt, this.gameTime, this.enemySystem, this.projectileSystem);
@@ -167,6 +174,7 @@ window.GameScene = class GameScene {
     if (action) this.processHudAction(action);
 
     this.handleClicks();
+    this.handleRightClick();
 
     if (this.exitRequested) return { action: 'exit' };
     if (this.victoryRequested) return { action: 'victory' };
@@ -377,6 +385,20 @@ window.GameScene = class GameScene {
     this.hudSystem.deselectAll(this.towerSystem);
   }
 
+  handleRightClick() {
+    if (!INPUT.wasRightClicked()) return;
+    const cp = INPUT.rightClickPos();
+    if (!cp) return;
+    if (cp.y < 60 || cp.y > DATA.VIRTUAL_HEIGHT - 100) return;
+
+    // Botão direito numa torre = vender (reusa o caminho de venda do painel)
+    const t = this.towerSystem.findAt(cp.x, cp.y, INPUT.isTouch() ? 32 : 22);
+    if (t) {
+      this.hudSystem.selectPlacedTower(t);
+      this.processHudAction({ type: 'sellTower' });
+    }
+  }
+
   processHudAction(action) {
     if (action.type === 'speed') {
       this.speedMultiplier = action.value;
@@ -448,6 +470,7 @@ window.GameScene = class GameScene {
       game.endGameResult = {
         won: true,
         mapId: this.mapData.id,
+        mode: this.mode,
         wave: this.waveSystem.currentWaveNumber,
         kills: this.kills,
         starsEarned: this.runStarsEarned
@@ -457,6 +480,7 @@ window.GameScene = class GameScene {
       game.endGameResult = {
         won: false,
         mapId: this.mapData.id,
+        mode: this.mode,
         wave: this.waveSystem.currentWaveNumber,
         kills: this.kills,
         starsEarned: this.runStarsEarned

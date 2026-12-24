@@ -10,7 +10,7 @@ window.EnemySystem = class EnemySystem {
     return e;
   }
 
-  tick(dt, onReachedEnd) {
+  tick(dt, onReachedEnd, onKill) {
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
       e.tick(dt);
@@ -18,6 +18,10 @@ window.EnemySystem = class EnemySystem {
         onReachedEnd(e);
         this.enemies.splice(i, 1);
       } else if (e.dead) {
+        // Mortes por dano ao longo do tempo (burn da Nova) acontecem em enemy.tick e
+        // não passam pelo projectileSystem, que é quem credita moeda/kill. Credita aqui,
+        // sem duplicar o que já foi contado (killEnemy marca killCounted).
+        if (onKill && !e.killCounted) { e.killCounted = true; onKill(e); }
         this.deathFx.push({ x: e.x, y: e.y, size: e.size, color: e.color, life: 0.3, max: 0.3, boss: e.isBoss });
         this.enemies.splice(i, 1);
       }

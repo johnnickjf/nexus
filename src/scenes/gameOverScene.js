@@ -206,7 +206,7 @@ window.GameOverScene = class GameOverScene {
 
   handleAction(action, game) {
     if (action === 'replay') {
-      game.startMap(this.result.mapId, 'normal');
+      game.startMap(this.result.mapId, this.result.mode || 'normal');
     } else if (action === 'nextMap') {
       game.startMap(this.result.mapId + 1, 'normal');
     } else if (action === 'skills') {

@@ -51,6 +51,7 @@ window.Enemy = class Enemy {
     this.fragile = null;
 
     this.dead = false;
+    this.killCounted = false;
     this.reachedEnd = false;
     this.hitFlash = 0;
     this.dieFlash = 0;

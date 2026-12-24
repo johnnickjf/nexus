@@ -1,3 +1,16 @@
+function toggleFullscreen() {
+  const doc = document;
+  const el = doc.documentElement;
+  const isFs = doc.fullscreenElement || doc.webkitFullscreenElement;
+  if (!isFs) {
+    const req = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (req) { const p = req.call(el); if (p && p.catch) p.catch(() => {}); }
+  } else {
+    const exit = doc.exitFullscreen || doc.webkitExitFullscreen;
+    if (exit) { const p = exit.call(doc); if (p && p.catch) p.catch(() => {}); }
+  }
+}
+
 window.MenuScene = class MenuScene {
   constructor() {
     this.time = 0;
@@ -102,6 +115,14 @@ window.MenuScene = class MenuScene {
     let clicked = null;
     const mouse = INPUT.getMouse();
 
+    // Botão de tela cheia — preenche o monitor inteiro mantendo a proporção 16:9.
+    // O estado de fullscreen persiste ao entrar no jogo (é do documento, não da cena).
+    const isFs = document.fullscreenElement || document.webkitFullscreenElement;
+    if (RENDER.button(ctx, DATA.VIRTUAL_WIDTH / 2 - 90, DATA.VIRTUAL_HEIGHT - 54, 180, 28,
+        isFs ? 'SAIR DA TELA CHEIA' : '⤢ TELA CHEIA', {
+      color: DATA.COLORS.textMuted, size: 11
+    })) clicked = 'fullscreen';
+
     buttons.forEach((b, i) => {
       const x = cx - btnW / 2;
       const y = startY + i * (btnH + gap);
@@ -180,5 +201,6 @@ window.MenuScene = class MenuScene {
     else if (action === 'settings') game.changeScene('settings');
     else if (action === 'help') game.changeScene('help');
     else if (action === 'support') game.changeScene('support');
+    else if (action === 'fullscreen') toggleFullscreen();
   }
 };

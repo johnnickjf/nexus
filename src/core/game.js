@@ -49,7 +49,9 @@ window.Game = class Game {
   }
 
   resizeCanvas() {
-    const dpr = window.devicePixelRatio || 1;
+    // Cap em 2: acima disso o backing store fica enorme em telas de alta densidade
+    // (dpr 3+) e, somado ao glow/shadowBlur, derruba o FPS no mobile — sem ganho visual real.
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const rect = this.canvas.getBoundingClientRect();
     // CSS displayed size — fall back to virtual if not laid out yet
     const cssW = Math.max(1, Math.round(rect.width || DATA.VIRTUAL_WIDTH));

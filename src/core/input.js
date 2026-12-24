@@ -95,6 +95,7 @@ window.INPUT = (function() {
   function wasClicked()      { return state.clicked; }
   function clickPos()        { return state.clickPos; }
   function wasRightClicked() { return state.rightClicked; }
+  function rightClickPos()   { return state.rightClickPos; }
   function keyDown(code)     { return !!state.keys[code]; }
   function isTouch()         { return _isTouch; }
 
@@ -105,7 +106,7 @@ window.INPUT = (function() {
 
   return {
     attach, tick,
-    getMouse, wasClicked, clickPos, wasRightClicked, keyDown,
+    getMouse, wasClicked, clickPos, wasRightClicked, rightClickPos, keyDown,
     consumeClick, isTouch
   };
 })();

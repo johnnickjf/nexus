@@ -235,6 +235,7 @@ window.ProjectileSystem = class ProjectileSystem {
   }
 
   killEnemy(enemy, onKill, floatingTextList) {
+    enemy.killCounted = true; // marca que moeda/kill já foram creditados (evita recontagem no enemySystem)
     enemy.die();
     AUDIO.sfx.enemyDeath();
     if (onKill) onKill(enemy);

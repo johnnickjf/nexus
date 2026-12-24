@@ -68,7 +68,7 @@ window.HelpScene = class HelpScene {
       ['✦', 'Estrelas são ganhas por wave · gaste no menu de habilidades'],
       ['⏸', 'Pause e mude a velocidade no topo (1×/2×)'],
       ['▸', 'Clique numa torre para ver e melhorar suas habilidades'],
-      ['✕', 'Botão direito no slot ou venda na torre para desfazer (70% refund)']
+      ['✕', 'Botão direito na torre (ou botão Vender) para desfazer · 70% de volta']
     ];
 
     items.forEach((it, i) => {
@@ -112,7 +112,7 @@ window.HelpScene = class HelpScene {
       { type: 'drone',  desc: 'Rápido e fraco · vem em grupos' },
       { type: 'shield', desc: 'HP médio · costuma vir com escudo' },
       { type: 'tank',   desc: 'Lento mas resistente · alto dano no CORE' },
-      { type: 'ghost',  desc: 'Pode ter imunidade a uma torre específica' },
+      { type: 'ghost',  desc: 'Rápido e translúcido · HP médio · pressiona pela velocidade' },
       { type: 'boss',   desc: 'Aparece a cada 5 waves · execução não funciona' }
     ];
     const startY = 200;
@@ -150,7 +150,7 @@ window.HelpScene = class HelpScene {
         { size: 11, color: DATA.COLORS.gold, baseline: 'middle' });
     });
 
-    RENDER.text(ctx, 'Modificadores podem aparecer:  escudo · raio (rápido) · piscar (imune temporário) · imune à torre X',
+    RENDER.text(ctx, 'Modificadores podem aparecer:  escudo · raio (rápido, imune a Ice) · piscar (invulnerável por instantes)',
       cx, DATA.VIRTUAL_HEIGHT - 80,
       { size: 11, color: DATA.COLORS.textMuted, align: 'center', baseline: 'middle' });
   }
@@ -163,7 +163,7 @@ window.HelpScene = class HelpScene {
       { icon: '✦', title: 'Estrelas (persistente)',
         desc: 'Ganhas ao completar waves · ficam pra sempre · usadas na árvore de habilidades' },
       { icon: '✚', title: 'Árvore de habilidades',
-        desc: '4 torres × 3 caminhos × 30 nós = 360 melhorias permanentes · aplica em partidas futuras' },
+        desc: '4 torres × 3 caminhos × 10 nós = 120 melhorias permanentes · aplica em partidas futuras' },
       { icon: '⌬', title: 'In-run upgrades',
         desc: '3 habilidades por torre · 3 níveis cada · efeito apenas naquela partida' },
       { icon: '∞', title: 'Modo Infinito',
